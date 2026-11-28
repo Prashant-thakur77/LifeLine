@@ -4,6 +4,9 @@
 //! Steps A1–A3 only: the answer's shape, health from a `clearinghouseState` response,
 //! and the rescue size. No network yet: everything here is a pure function.
 
+pub mod health;
+pub mod number;
+
 use serde_json::{json, Value};
 
 /// The answer format's version, the `v` the vault checks (docs/v2-design.md §3.5).
