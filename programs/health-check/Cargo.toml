@@ -1,0 +1,26 @@
+[package]
+name = "lifeline-health-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Lifeline v2-beta: the OutLayer program that reads a Hyperliquid account's health and sizes a rescue (docs/v2-design.md)"
+
+[lib]
+path = "src/lib.rs"
+
+# The program OutLayer runs: JSON on stdin, one JSON answer on stdout.
+[[bin]]
+name = "health-check"
+path = "src/main.rs"
+
+[dependencies]
+# The version already locked by contracts/vault, so it builds offline from the local cache.
+serde_json = "1.0.154"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
