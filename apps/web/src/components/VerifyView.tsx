@@ -23,10 +23,12 @@ import { nearblocksAccount, nearblocksTx, pageHref } from "../lib/links";
 import { RpcError } from "../lib/near-rpc";
 import {
   DEPLOYMENTS,
+  KEYLESS_RESCUE,
   KEYLESS_VAULT,
   calls,
   curlFor,
   judgeKeeperKeys,
+  judgeKeylessRescue,
   judgeKeylessVault,
   judgeRefusal,
   judgeVaultCode,
@@ -252,6 +254,53 @@ function KeylessCheck({ run, onReport }: { run: number; onReport: Report }) {
         { label: d.vault, href: nearblocksAccount(d.vault, "testnet") },
         { label: "Its last key deleted", href: nearblocksTx("4rdU2Lz8vxRbEgrRvjUFrFNW8nZesycmPVoxB4hV3jGx", "testnet") },
         { label: "A withdrawal after that", href: nearblocksTx("EtNB71ewYdAjUq6U61DXQQEjLLak8BL46g53VQFNP9vr", "testnet") },
+      ]}
+    />
+  );
+}
+
+/** Another keyless testnet vault, and the rescue its rescue-only keeper sent it. */
+function KeylessRescueCheck({ run, onReport }: { run: number; onReport: Report }) {
+  const testnet = DEPLOYMENTS.find((x) => x.network === "testnet")!;
+  // The archival node keeps the rescue transaction, which regular nodes drop after a few days, and answers the views too.
+  const rpcUrl = testnet.archivalRpcUrl;
+  const { vault, keeper, user, rescueTx, keyDeletedTx } = KEYLESS_RESCUE;
+  const outcome = useCheck(async () => {
+    const [account, metadata, vaultKeys, keeperAccount, keeperKeys, tx, count] = await Promise.all([
+      rpc<AccountView>(rpcUrl, calls.account(vault)),
+      sourceMetadata({ rpcUrl, vault }),
+      rpc<Keys>(rpcUrl, calls.keys(vault)),
+      rpc<AccountView>(rpcUrl, calls.account(keeper)),
+      rpc<Keys>(rpcUrl, calls.keys(keeper)),
+      rpc<TxStatus>(rpcUrl, calls.tx(rescueTx, keeper)),
+      rpc<ViewAnswer>(rpcUrl, calls.view(vault, "get_rescue_count", { user })),
+    ]);
+    return judgeKeylessRescue({ account, metadata, keys: vaultKeys.keys }, { account: keeperAccount, keys: keeperKeys.keys }, tx, viewResult<number>(count), {
+      vault,
+      keeper,
+      user,
+      codeHash: testnet.vaultCodeHash,
+    });
+  }, run);
+  useEffect(() => onReport("keyless-rescue", reported(outcome)));
+  return (
+    <CheckCard
+      claim="Keyless vault, first test rescue"
+      outcome={outcome}
+      rpcUrl={rpcUrl}
+      requests={[
+        calls.account(vault),
+        calls.keys(vault),
+        calls.view(vault, "contract_source_metadata"),
+        calls.keys(keeper),
+        calls.account(keeper),
+        calls.tx(rescueTx, keeper),
+        calls.view(vault, "get_rescue_count", { user }),
+      ]}
+      links={[
+        { label: vault, href: nearblocksAccount(vault, "testnet") },
+        { label: "Its last key deleted", href: nearblocksTx(keyDeletedTx, "testnet") },
+        { label: "The rescue", href: nearblocksTx(rescueTx, "testnet") },
       ]}
     />
   );
@@ -505,7 +554,7 @@ export function VerifyView() {
     setStates((current) => (current[key] === state ? current : { ...current, [key]: state }));
   }, []);
   const values = Object.values(states);
-  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 4;
+  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 5;
   const counted = expected - values.filter((v) => v === "nothing to check").length;
   const count = (v: Reported) => values.filter((s) => s === v).length;
   const pending = expected - values.length + count("checking");
@@ -565,6 +614,8 @@ export function VerifyView() {
           <span className="text-[13px] text-muted">Added on 24 November 2026, separate from the vaults above.</span>
         </div>
         <KeylessCheck run={run} onReport={onReport} />
+        <p className="mb-5 mt-8 text-[13px] text-muted">Added on 28 November 2026: a second keyless vault, with a keeper that can call rescue on it, and the first rescue a keyless vault has paid.</p>
+        <KeylessRescueCheck run={run} onReport={onReport} />
       </section>
 
       <section className="mb-14" aria-labelledby="log-title">

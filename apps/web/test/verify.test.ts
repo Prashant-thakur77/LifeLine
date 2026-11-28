@@ -13,6 +13,8 @@ import {
   judgeVaultConfig,
   judgeVaultKeys,
   judgeKeylessVault,
+  judgeKeylessRescue,
+  KEYLESS_RESCUE,
   NO_CODE_HASH,
   nearAmount,
   snapshotCommit,
@@ -164,6 +166,57 @@ describe("judgeKeylessVault", () => {
     expect(judgeKeylessVault(account, metadata, [rescueKey(VAULT, ["on_withdraw_transfer"])], VAULT_CODE_HASH).verdict).toBe("failed");
     expect(judgeKeylessVault({ ...account, code_hash: "other" }, metadata, [], VAULT_CODE_HASH).verdict).toBe("failed");
     expect(judgeKeylessVault(account, null, [], VAULT_CODE_HASH).verdict).toBe("trusted");
+  });
+});
+
+describe("judgeKeylessRescue", () => {
+  const { vault, keeper, user } = KEYLESS_RESCUE;
+  const expected = { vault, keeper, user, codeHash: VAULT_CODE_HASH };
+  const metadata: SourceMetadata = { build_info: { build_environment: "img", build_command: [], source_code_snapshot: `git+https://github.com/Prashant-thakur77/LifeLine?rev=${"a".repeat(40)}` } };
+  const locked = { account: { amount: "1", code_hash: VAULT_CODE_HASH, storage_usage: 1 }, metadata, keys: [] };
+  // keeper-v2's one key and its rescue, as testnet's archival node answered on 2026-11-29 (trimmed).
+  const keeperKey: AccessKeyInfo = {
+    public_key: "ed25519:AG5QE7xQJoduwJvqAtCm4JLcm442UwBZpuJBqARNNtEg",
+    access_key: { nonce: 279699567000001, permission: { FunctionCall: { allowance: "249054134247611400000000", method_names: ["rescue"], receiver_id: vault } } },
+  };
+  const rescueOnly = { account: { amount: "1", code_hash: NO_CODE_HASH, storage_usage: 1 }, keys: [keeperKey] };
+  const paid: TxStatus = {
+    status: { SuccessValue: "dHJ1ZQ==" },
+    transaction: {
+      signer_id: keeper,
+      public_key: keeperKey.public_key,
+      receiver_id: vault,
+      actions: [{ FunctionCall: { method_name: "rescue", args: b64({ user, token: "usdc.lifeline-team.testnet", amount: "2000000", recipient: "0x1111111111111111111111111111111111111111" }) } }],
+    },
+  };
+
+  it("is proven by the real rescue: keyless vault, rescue-only keeper, answered true, counted", () => {
+    const judged = judgeKeylessRescue(locked, rescueOnly, paid, 1, expected);
+    expect(judged.verdict).toBe("proven");
+    expect(judged.facts).toContainEqual(["Keys of any kind", "0"]);
+    expect(judged.facts).toContainEqual(["The vault answered", "true"]);
+    expect(judged.facts).toContainEqual(["Rescues the vault records", "1"]);
+  });
+
+  it("fails when the vault holds a key, or runs other code", () => {
+    expect(judgeKeylessRescue({ ...locked, keys: [fullKey] }, rescueOnly, paid, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue({ ...locked, account: { ...locked.account, code_hash: "other" } }, rescueOnly, paid, 1, expected).verdict).toBe("failed");
+  });
+
+  it("fails when the keeper can do more than rescue on this vault", () => {
+    expect(judgeKeylessRescue(locked, { ...rescueOnly, keys: [keeperKey, fullKey] }, paid, 1, expected).verdict).toBe("failed");
+    const otherVault: AccessKeyInfo = { ...keeperKey, access_key: { nonce: 1, permission: { FunctionCall: { allowance: null, method_names: ["rescue"], receiver_id: VAULT } } } };
+    expect(judgeKeylessRescue(locked, { ...rescueOnly, keys: [otherVault] }, paid, 1, expected).verdict).toBe("failed");
+  });
+
+  it("fails a rescue it didn't pay, another sender, another method or user, or none counted", () => {
+    const t = paid.transaction!;
+    expect(judgeKeylessRescue(locked, rescueOnly, { ...paid, status: { SuccessValue: btoa("false") } }, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue(locked, rescueOnly, { ...paid, status: { Failure: {} } }, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue(locked, rescueOnly, { ...paid, transaction: { ...t, signer_id: user } }, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue(locked, rescueOnly, { ...paid, transaction: { ...t, actions: [{ FunctionCall: { method_name: "withdraw", args: b64({ user }) } }] } }, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue(locked, rescueOnly, { ...paid, transaction: { ...t, actions: [{ FunctionCall: { method_name: "rescue", args: b64({ user: "alice.lifeline-team.testnet" }) } }] } }, 1, expected).verdict).toBe("failed");
+    expect(judgeKeylessRescue(locked, rescueOnly, paid, 0, expected).verdict).toBe("failed");
   });
 });
 

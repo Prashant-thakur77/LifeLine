@@ -4,6 +4,7 @@ Every release, newest first. Dates are UTC. Up to v1.1.0 the date is the tagged 
 
 ## After the hackathon
 
+- 2026-11-28 · v1.13.0 · First rescue by a keyless vault, on testnet: a second keyless vault with the same code, a keeper that can only call rescue on it, and one 2 test USDC rescue, checked on the verify page. Every transaction is in research/v2/RESULTS.md. Mainnet and the earlier vaults are unchanged.
 - 2026-11-24 · v1.12.0 · Keyless vault on testnet: the same code, its last key deleted, checked on the verify page. Mainnet is unchanged.
 - 2026-11-24 · v1.11.0 · Public changelog: this list, on the site and in the repo.
 - 2026-11-24 · v1.10.0 · Waitlist numbers: the form keeps only an email, a role and the link someone came by, and the team can count sign-ups by channel.
