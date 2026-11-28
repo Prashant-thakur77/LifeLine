@@ -106,6 +106,7 @@ Each feature is its own release, dated in UTC:
 | v1.10.0 | 24 Nov 2026 | Waitlist numbers: the form keeps only an email, a role and the link someone came by, and the team can count sign-ups by channel. `pnpm waitlist:stats` | https://lifeline.prashantthakur.dev/waitlist |
 | v1.11.0 | 24 Nov 2026 | Public changelog: every release with its date, and which were submitted. [CHANGELOG.md](CHANGELOG.md) | https://lifeline.prashantthakur.dev/changelog |
 | v1.12.0 | 24 Nov 2026 | Keyless vault on testnet: the same code in a new vault whose last key is deleted, checked separately on the verify page. Mainnet is unchanged. [contracts/vault](contracts/vault/README.md#a-keyless-vault) | https://lifeline.prashantthakur.dev/verify |
+| v1.13.0 | 28 Nov 2026 | First rescue by a keyless vault, on testnet: a second keyless vault with the same code, a keeper whose only key can call rescue on it, and one 2 test USDC rescue that the vault answered `true`. Test USDC and the team's stand-in quote key, as on the other testnet vaults; mainnet and the earlier vaults are unchanged. [research/v2](research/v2/RESULTS.md), `pnpm v2-alpha check` | https://lifeline.prashantthakur.dev/verify |
 
 ## Demo films
 
@@ -218,7 +219,8 @@ None of these needs a wallet, keys or funds. The commands need Node 22 and pnpm:
 | `pnpm --filter hyperliquid live 0xAnyAddress` | Health, margin and liquidation prices for any Hyperliquid account |
 | `pnpm backtest` | `research/backtest/RESULTS.md` and its charts regenerated from the saved candles, in about 15 seconds |
 | `pnpm latency` | The keeper's decision time measured against the live APIs, written to `research/latency/RESULTS.md` |
-| `pnpm test` | Every test: 1,550 TypeScript tests in the submitted version (1,829 on `main`), then the vault's 51 unit and 11 sandbox tests |
+| `pnpm v2-alpha check` | Read-only: the keyless testnet vault `vault-v2.soham-lifeline.testnet`'s code hash, config, policy, reserve and rescue, and the keys of it and its keeper ([research/v2/RESULTS.md](research/v2/RESULTS.md)) |
+| `pnpm test` | Every test: 1,550 TypeScript tests in the submitted version (1,852 on `main`), then the vault's 51 unit and 11 sandbox tests |
 
 The vault's Rust tests need [Rust](https://rustup.rs) and `rustup target add wasm32-unknown-unknown`; without them `pnpm test` runs everything else and says so. They need rustc 1.95 or newer, because near-sdk 5.30.1 does: with an older Rust, `pnpm test` stops with an error after the TypeScript tests pass, so run `rustup update stable` first. The first run fetches a local NEAR node for the sandbox tests, and the Rust build needs about 3 GB of free disk.
 

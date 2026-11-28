@@ -18,7 +18,8 @@
     "demo:tidepool": "pnpm --filter @lifeline/scripts demo:tidepool",
     "demo:mainnet": "pnpm --filter @lifeline/scripts demo:mainnet",
     "waitlist:stats": "pnpm --filter @lifeline/waitlist stats",
-    "latency": "pnpm --filter @lifeline/scripts latency"
+    "latency": "pnpm --filter @lifeline/scripts latency",
+    "v2-alpha": "pnpm --filter @lifeline/scripts v2-alpha"
   },
   "devDependencies": {
     "@types/node": "catalog:",

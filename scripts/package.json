@@ -10,7 +10,8 @@
     "demo:attack": "tsx src/demo-attack.ts",
     "demo:tidepool": "tsx src/demo-tidepool.ts",
     "demo:mainnet": "tsx src/demo-mainnet.ts",
-    "latency": "tsx src/latency.ts"
+    "latency": "tsx src/latency.ts",
+    "v2-alpha": "tsx src/v2-alpha.ts"
   },
   "dependencies": {
     "@lifeline/hyperliquid": "workspace:*",

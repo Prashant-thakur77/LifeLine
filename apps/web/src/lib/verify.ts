@@ -284,6 +284,64 @@ export function judgeKeylessVault(account: AccountView, metadata: SourceMetadata
   };
 }
 
+/**
+ * Another keyless testnet vault, locked on 2026-11-28, whose keeper can call rescue on it,
+ * and the first test rescue it paid (research/v2/RESULTS.md).
+ */
+export const KEYLESS_RESCUE = {
+  vault: "vault-v2.soham-lifeline.testnet",
+  keeper: "keeper-v2.soham-lifeline.testnet",
+  user: "soham-lifeline.testnet",
+  keyDeletedTx: "HMQc4jRJbpMg1ijZV6hHwvTzZJhuC2naFzsQe4Wdonp4",
+  rescueTx: "843r27spfDANk54gHEA9qcQsNKK6C6AqgAtgTo4kM9gF",
+} as const;
+
+/** What a rescue that paid answers: the JSON `true`, base64. */
+const ANSWER_TRUE = btoa("true");
+
+/**
+ * A keyless vault that has paid a rescue: the same build and no keys, a keeper whose every
+ * key can only call rescue on it, that keeper's rescue answered true by the vault, and the
+ * vault's own count of the user's rescues. A node answers for any tx hash whatever sender
+ * is named, so who signed it and what it called come from the transaction itself.
+ */
+export function judgeKeylessRescue(
+  vault: { account: AccountView; metadata: SourceMetadata | null; keys: AccessKeyInfo[] },
+  keeper: { account: AccountView; keys: AccessKeyInfo[] },
+  tx: TxStatus,
+  rescueCount: number,
+  expected: { vault: string; keeper: string; user: string; codeHash: string },
+): Judged {
+  const locked = judgeKeylessVault(vault.account, vault.metadata, vault.keys, expected.codeHash);
+  const keeperKeys = judgeKeeperKeys(keeper.keys, expected.vault, keeper.account);
+  const t = tx.transaction;
+  const call = t?.actions?.length === 1 && typeof t.actions[0] === "object" ? t.actions[0].FunctionCall : undefined;
+  const args = decodeArgs(call?.args);
+  const answer = tx.status?.SuccessValue;
+  const facts: [string, string][] = [
+    ...locked.facts.slice(0, 3),
+    ...keeperKeys.facts.map(([key, value]): [string, string] => [`Keeper key ${key}`, value]),
+    ["Rescue signed by", `${t?.signer_id ?? "?"} with ${shortKey(t?.public_key ?? "?")}`],
+    ["Called", `${call?.method_name ?? "?"} on ${t?.receiver_id ?? "?"} for ${String(args?.user ?? "?")}`],
+    ["The vault answered", answer === undefined ? "it failed" : answer === ANSWER_TRUE ? "true" : "not true"],
+    ["Rescues the vault records", String(rescueCount)],
+  ];
+  const fail = (finding: string): Judged => ({ verdict: "failed", finding, facts });
+  if (locked.verdict !== "proven") return { ...locked, facts };
+  if (keeperKeys.verdict !== "proven") return fail(keeperKeys.finding);
+  if (t?.signer_id !== expected.keeper) return fail("That transaction wasn't sent by this vault's keeper.");
+  if (t.receiver_id !== expected.vault || call?.method_name !== "rescue") return fail("That transaction wasn't a rescue call to this vault.");
+  if (args?.user !== expected.user) return fail("That rescue was for another user.");
+  if (answer !== ANSWER_TRUE) return fail("The vault didn't answer true, so that rescue wasn't paid.");
+  if (rescueCount < 1) return fail("The vault records no rescue for this user.");
+  return {
+    verdict: "proven",
+    finding:
+      "This testnet vault runs the build this page expects and has no keys at all, and it has paid a rescue: its keeper, whose only key can call rescue on this vault and nothing else, called it and the vault answered true. It paid test USDC to a deposit address under a quote signed by the team's testnet stand-in for 1Click, for a placeholder Hyperliquid address, so it says nothing about 1Click or Hyperliquid.",
+    facts,
+  };
+}
+
 /** The vault takes quotes from one key only, for USDC margin on Hyperliquid, and not stale ones. */
 export function judgeVaultConfig(config: VaultConfig, deployment: Deployment): Judged {
   const facts: [string, string][] = [
