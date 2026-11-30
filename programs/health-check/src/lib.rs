@@ -31,6 +31,15 @@ pub const ANSWER_VERSION: u64 = 1;
 pub const MAX_ANSWER_BYTES: usize = 2048;
 /// Hyperliquid USDC has 8 decimals: 1Click's `withdrawFee` is in these units.
 const HYPERLIQUID_UNITS: f64 = 100_000_000.0;
+/// Native USDC on NEAR mainnet. The dry quote that prices 1Click's fee always asks for
+/// it: 1Click has no testnet and doesn't list the testnet stand-in token, and the fee on
+/// this route is the same.
+pub const FEE_QUOTE_ASSET: &str = "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
+/// The refund account of the fee's dry quote in testnet mode. 1Click refuses a quote
+/// whose refund account doesn't exist on mainnet (checked on 30 November 2026:
+/// `soham-lifeline.testnet` gave HTTP 400), and testnet users don't. A dry quote has no
+/// deposit address, so nothing can ever be paid or refunded through it.
+pub const FEE_QUOTE_TESTNET_REFUND_TO: &str = "wrap.near";
 
 /// Both endpoints the program calls.
 pub trait Net: Info + Quoter {}
@@ -61,6 +70,8 @@ pub fn number_text(x: f64) -> String {
 struct Input {
     user: String,
     hl_address: String,
+    /// The Hyperliquid info endpoint, from the vault's init arguments.
+    info_url: String,
     trigger: f64,
     target: f64,
     max_amount: String,
@@ -77,6 +88,7 @@ fn digits(s: &str) -> Option<u128> {
 fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
     let text = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_owned);
     let hl_address = text("hl_address").ok_or("the input has no hl_address")?;
+    let info_url = text("hl_api").as_deref().and_then(read::info_url).ok_or("the Hyperliquid API isn't one a vault can name")?;
     let trigger = input.get("trigger").and_then(to_number).filter(|t| *t > 0.0).ok_or("the input has no positive trigger")?;
     let user = text("user").ok_or("the input has no user")?;
     let target = input.get("target").and_then(to_number).filter(|t| *t > trigger).ok_or("the input has no target above the trigger")?;
@@ -91,7 +103,7 @@ fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
     if refund_to != user {
         return Err("a failed swap must refund the user's own account");
     }
-    Ok(Input { user, hl_address, trigger, target, max_amount, min_amount, origin_asset, token, refund_to })
+    Ok(Input { user, hl_address, info_url, trigger, target, max_amount, min_amount, origin_asset, token, refund_to })
 }
 
 /// The answer's numbers, from the reading its decision rests on.
@@ -167,8 +179,13 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
         Err(why) => return finish(base, "unknown", why),
     };
 
+    // A live 1Click quote pays Hyperliquid mainnet, so mainnet mode reads mainnet only.
+    if env.stand_in_key.is_none() && input.info_url != format!("{}/info", read::HL_MAINNET) {
+        return finish(base, "unknown", "a live 1Click quote pays Hyperliquid mainnet, not the API this vault names");
+    }
+
     // Requests 1 and 2.
-    let first = match read_account(net, &input.hl_address) {
+    let first = match read_account(net, &input.info_url, &input.hl_address) {
         Ok((snapshot, _mode)) => snapshot,
         Err(why) => return unknown_from(base, &why),
     };
@@ -178,14 +195,17 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
         return finish(out, "none", "at or above the trigger");
     }
 
-    // Request 4: a dry quote for 1Click's fee, on a first size without it.
+    // Request 4: a dry quote for 1Click's fee, on a first size without it. It prices
+    // mainnet USDC, and in testnet mode refunds a mainnet account (see the constants).
     let one_click = signed::public_key(signed::ONE_CLICK_QUOTE_SIGNER).expect("1Click's key is valid");
     let draft = match sized(&input, &first, 0.0) {
         Ok(amount) => amount,
         Err(why) => return finish(out, "unknown", why),
     };
     let draft_text = draft.to_string();
-    let probe = match get_quote(net, &ask(&input, &draft_text, true, env.now_ms), &one_click) {
+    let fee_refund_to = if env.stand_in_key.is_some() { FEE_QUOTE_TESTNET_REFUND_TO } else { input.refund_to.as_str() };
+    let fee_ask = Ask { amount: &draft_text, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: FEE_QUOTE_ASSET, dry: true, now_ms: env.now_ms };
+    let probe = match get_quote(net, &fee_ask, &one_click) {
         Ok(q) => q,
         Err(why) => return finish(out, "unknown", &format!("the dry quote was refused: {why}")),
     };
@@ -216,7 +236,7 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
     };
 
     // Request 3: still under the trigger with the quote in hand?
-    let latest = match read_health(net, &input.hl_address) {
+    let latest = match read_health(net, &input.info_url, &input.hl_address) {
         Ok(s) => s,
         Err(why) => return unknown_from(base, &why),
     };
@@ -251,7 +271,7 @@ pub fn bounded(answer: Value) -> Value {
 pub struct NoNetwork;
 
 impl Info for NoNetwork {
-    fn post(&mut self, _body: &Value) -> Result<Value, String> {
+    fn post(&mut self, _url: &str, _body: &Value) -> Result<Value, String> {
         Err("no network outside the wasm32-wasip2 build".into())
     }
 }
@@ -272,7 +292,7 @@ mod tests {
     fn answers_unknown_never_rescue_for_bad_input() {
         let hl = "0x1111111111111111111111111111111111111111";
         let full = |change: &dyn Fn(&mut Value)| {
-            let mut v = json!({ "v": 1, "user": "alice.testnet", "hl_address": hl, "trigger": "1.5", "target": "2", "max_amount": "3000000", "min_amount": "2000000",
+            let mut v = json!({ "v": 1, "user": "alice.testnet", "hl_address": hl, "hl_api": read::HL_MAINNET, "trigger": "1.5", "target": "2", "max_amount": "3000000", "min_amount": "2000000",
                 "origin_asset": "nep141:usdc.testnet", "destination_asset": stand_in::DESTINATION_ASSET, "refund_to": "alice.testnet" });
             change(&mut v);
             v.to_string()
@@ -282,6 +302,10 @@ mod tests {
             ("[1,2]".to_owned(), "the input is not a JSON object"),
             (full(&|v| { v.as_object_mut().unwrap().remove("hl_address"); }), "the input has no hl_address"),
             (full(&|v| v["trigger"] = json!("0")), "the input has no positive trigger"),
+            (full(&|v| { v.as_object_mut().unwrap().remove("hl_api"); }), "the Hyperliquid API isn't one a vault can name"),
+            (full(&|v| v["hl_api"] = json!("https://evil.example")), "the Hyperliquid API isn't one a vault can name"),
+            (full(&|v| v["hl_api"] = json!("https://api.hyperliquid.xyz/")), "the Hyperliquid API isn't one a vault can name"),
+            (full(&|v| v["hl_api"] = json!("http://api.hyperliquid.xyz")), "the Hyperliquid API isn't one a vault can name"),
             (full(&|v| v["target"] = json!("1.4")), "the input has no target above the trigger"),
             (full(&|v| v["max_amount"] = json!("3 USDC")), "the input has no max_amount"),
             (full(&|v| v["origin_asset"] = json!("usdc.testnet")), "the origin asset isn't a NEP-141 token"),

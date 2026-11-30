@@ -3,7 +3,7 @@
 //! recorded on 6 November 2026, so the rescue's quote text and signature are 1Click's own.
 
 use lifeline_health_check::oneclick::Quoter;
-use lifeline_health_check::read::Info;
+use lifeline_health_check::read::{Info, HL_MAINNET, HL_TESTNET};
 use lifeline_health_check::signed::{is_signed, public_key, ONE_CLICK_QUOTE_SIGNER};
 use lifeline_health_check::{answer, Env, MAX_ANSWER_BYTES};
 use serde_json::{json, Value};
@@ -37,11 +37,15 @@ fn quote(name: &str) -> Value {
 struct Scripted {
     replies: VecDeque<Result<Value, String>>,
     sent: Vec<String>,
+    /// Where each Hyperliquid read went.
+    urls: Vec<String>,
+    /// The body of each 1Click request.
+    quotes: Vec<Value>,
 }
 
 impl Scripted {
     fn new(replies: Vec<Result<Value, String>>) -> Self {
-        Scripted { replies: replies.into(), sent: vec![] }
+        Scripted { replies: replies.into(), sent: vec![], urls: vec![], quotes: vec![] }
     }
     fn next(&mut self) -> Result<Value, String> {
         self.replies.pop_front().unwrap_or_else(|| Err("script ran out".into()))
@@ -49,8 +53,9 @@ impl Scripted {
 }
 
 impl Info for Scripted {
-    fn post(&mut self, body: &Value) -> Result<Value, String> {
+    fn post(&mut self, url: &str, body: &Value) -> Result<Value, String> {
         self.sent.push(body["type"].as_str().unwrap().to_owned());
+        self.urls.push(url.to_owned());
         self.next()
     }
 }
@@ -58,13 +63,14 @@ impl Info for Scripted {
 impl Quoter for Scripted {
     fn quote(&mut self, body: &Value) -> Result<Value, String> {
         self.sent.push(if body["dry"] == json!(true) { "quote (dry)" } else { "quote (live)" }.to_owned());
+        self.quotes.push(body.clone());
         self.next()
     }
 }
 
 fn input(max_amount: &str) -> String {
     json!({
-        "v": 1, "user": USER, "hl_address": HL, "trigger": "1.5", "target": "2",
+        "v": 1, "user": USER, "hl_address": HL, "hl_api": HL_MAINNET, "trigger": "1.5", "target": "2",
         "max_amount": max_amount, "min_amount": "2000000",
         "origin_asset": format!("nep141:{USDC}"), "destination_asset": "1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054",
         "refund_to": USER,
@@ -199,4 +205,53 @@ fn limits_under_the_smallest_rescue_are_unknown_before_any_quote() {
     let out = answer(&input("1148452"), &mut net, &mainnet());
     assert_eq!(net.sent, ["clearinghouseState", "userAbstraction"]);
     assert_eq!(out["reason"], "the vault's limits leave less than the smallest rescue");
+}
+
+#[test]
+fn mainnet_mode_reads_mainnet_hyperliquid() {
+    let mut net = Scripted::new(vec![Ok(state(1.3)), Ok(json!("default")), Ok(quote("dry")), Ok(quote("real")), Ok(state(1.25))]);
+    let out = answer(&input("5000000"), &mut net, &mainnet());
+    assert_eq!(out["decision"], "rescue");
+    assert!(net.urls.iter().all(|u| u == "https://api.hyperliquid.xyz/info"), "{:?}", net.urls);
+}
+
+#[test]
+fn mainnet_mode_refuses_the_testnet_api_before_any_request() {
+    let text = input("5000000").replace(HL_MAINNET, HL_TESTNET);
+    let mut net = Scripted::new(vec![]);
+    let out = answer(&text, &mut net, &mainnet());
+    assert!(net.sent.is_empty());
+    assert_eq!(out["decision"], "unknown");
+    assert_eq!(out["reason"], "a live 1Click quote pays Hyperliquid mainnet, not the API this vault names");
+}
+
+#[test]
+fn a_testnet_vault_prices_the_fee_on_mainnet_usdc_and_reads_testnet_hyperliquid() {
+    // What a testnet vault sends: a testnet user, the testnet stand-in token, testnet Hyperliquid.
+    let testnet_user = "soham-lifeline.testnet";
+    let text = json!({
+        "v": 1, "user": testnet_user, "hl_address": HL, "hl_api": HL_TESTNET, "trigger": "1.5", "target": "2",
+        "max_amount": "5000000", "min_amount": "2000000",
+        "origin_asset": "nep141:usdc.lifeline-team.testnet", "destination_asset": "1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054",
+        "refund_to": testnet_user,
+    })
+    .to_string();
+    let mut net = Scripted::new(vec![Ok(state(1.3)), Ok(json!("default")), Ok(quote("dry")), Ok(state(1.25))]);
+    let out = answer(&text, &mut net, &testnet());
+    assert_eq!(out["decision"], "rescue", "{out}");
+    assert!(net.urls.iter().all(|u| u == "https://api.hyperliquid-testnet.xyz/info"), "{:?}", net.urls);
+
+    // The fee's dry quote: mainnet USDC, refunding an account that exists on mainnet.
+    assert_eq!(net.quotes.len(), 1, "one dry quote, nothing live");
+    assert_eq!(net.quotes[0]["originAsset"], format!("nep141:{USDC}"));
+    assert_eq!(net.quotes[0]["refundTo"], "wrap.near");
+    assert_eq!(net.quotes[0]["dry"], true);
+
+    // The quote the vault checks names the testnet token and refunds the testnet user.
+    let r = &out["rescue"];
+    assert_eq!(r["token"], "usdc.lifeline-team.testnet");
+    let signed: Value = serde_json::from_str(r["quote"].as_str().unwrap()).unwrap();
+    assert_eq!(signed["originAsset"], "nep141:usdc.lifeline-team.testnet");
+    assert_eq!(signed["refundTo"], testnet_user);
+    assert_eq!(signed["recipient"], HL);
 }
