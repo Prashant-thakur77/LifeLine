@@ -1,10 +1,11 @@
 //! Lifeline v2-beta's health-check program: the code OutLayer will run in a TEE when
 //! someone pokes the vault (docs/v2-design.md, §2 and §3.5).
 //!
-//! Steps A1–A4: the answer's shape, health from a `clearinghouseState` response, the
-//! rescue size, and the Hyperliquid reads (requests 1–3). The reads go through
-//! `read::Info`; the wasm32-wasip2 build sends them over `wasi:http` (src/http.rs).
-//! The quote (A5) isn't wired yet, so the answer is never `rescue`.
+//! One run reads the user's Hyperliquid health and margin mode (requests 1–2). Under the
+//! trigger, it prices a rescue with a dry 1Click quote (request 4), sizes it, gets the
+//! quote the vault will check (request 5, or on testnet a stand-in quote it signs itself),
+//! reads health again (request 3), and answers `rescue` with everything the vault's
+//! `rescue` checks. Anything that fails or doesn't add up is `unknown`, which never rescues.
 
 #[cfg(target_os = "wasi")]
 pub mod http;
@@ -12,15 +13,38 @@ pub mod health;
 pub mod number;
 pub mod oneclick;
 pub mod read;
+pub mod signed;
 pub mod sizing;
 pub mod stand_in;
 
+use health::Snapshot;
 use number::to_number;
+use oneclick::{get_quote, Ask, Quoter};
 use read::{read_account, read_health, Info, Unknown};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use sizing::{size_rescue, SizingInput, SizingPolicy};
 
 /// The answer format's version, the `v` the vault checks (docs/v2-design.md §3.5).
 pub const ANSWER_VERSION: u64 = 1;
+/// The vault's deposit for a poke covers an answer up to this size (§1.5, `output_len`).
+pub const MAX_ANSWER_BYTES: usize = 2048;
+/// Hyperliquid USDC has 8 decimals: 1Click's `withdrawFee` is in these units.
+const HYPERLIQUID_UNITS: f64 = 100_000_000.0;
+
+/// Both endpoints the program calls.
+pub trait Net: Info + Quoter {}
+impl<T: Info + Quoter> Net for T {}
+
+/// What a run gets from its surroundings rather than from the vault's input.
+pub struct Env {
+    pub now_ms: u64,
+    /// Testnet only (§3.7, option A): the stand-in quote key, an OutLayer secret. When
+    /// set, the program signs the rescue's quote itself instead of asking 1Click for a
+    /// live one, as the testnet keeper does. The mainnet vault trusts only 1Click's key,
+    /// so a stand-in quote can never pay there.
+    pub stand_in_key: Option<String>,
+}
 
 /// A number as the answer carries it: a string, so the vault parses it exactly. Health
 /// with no positions is infinite, which JSON can't hold, so it reads "Infinity" as
@@ -33,74 +57,197 @@ pub fn number_text(x: f64) -> String {
     }
 }
 
-fn unknown(base: Map<String, Value>, reason: &str) -> Value {
-    let mut out = base;
-    out.insert("decision".into(), json!("unknown"));
+/// The vault's `input_data` (docs/v2-design.md §3.3).
+struct Input {
+    user: String,
+    hl_address: String,
+    trigger: f64,
+    target: f64,
+    max_amount: String,
+    min_amount: u128,
+    origin_asset: String,
+    token: String,
+    refund_to: String,
+}
+
+fn digits(s: &str) -> Option<u128> {
+    (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
+}
+
+fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
+    let text = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_owned);
+    let hl_address = text("hl_address").ok_or("the input has no hl_address")?;
+    let trigger = input.get("trigger").and_then(to_number).filter(|t| *t > 0.0).ok_or("the input has no positive trigger")?;
+    let user = text("user").ok_or("the input has no user")?;
+    let target = input.get("target").and_then(to_number).filter(|t| *t > trigger).ok_or("the input has no target above the trigger")?;
+    let max_amount = text("max_amount").filter(|m| digits(m).is_some()).ok_or("the input has no max_amount")?;
+    let min_amount = text("min_amount").as_deref().and_then(digits).ok_or("the input has no min_amount")?;
+    let origin_asset = text("origin_asset").ok_or("the input has no origin_asset")?;
+    let token = origin_asset.strip_prefix("nep141:").filter(|t| !t.is_empty()).ok_or("the origin asset isn't a NEP-141 token")?.to_owned();
+    if text("destination_asset").as_deref() != Some(stand_in::DESTINATION_ASSET) {
+        return Err("the destination asset isn't Hyperliquid perps USDC");
+    }
+    let refund_to = text("refund_to").ok_or("the input has no refund_to")?;
+    if refund_to != user {
+        return Err("a failed swap must refund the user's own account");
+    }
+    Ok(Input { user, hl_address, trigger, target, max_amount, min_amount, origin_asset, token, refund_to })
+}
+
+/// The answer's numbers, from the reading its decision rests on.
+fn put_reading(out: &mut Map<String, Value>, s: &Snapshot) {
+    out.insert("observed_at_ms".into(), json!(s.time_ms as u64));
+    out.insert("account_value".into(), json!(number_text(s.account_value)));
+    out.insert("maintenance_margin".into(), json!(number_text(s.maintenance_margin_used)));
+    out.insert("health".into(), json!(number_text(s.health)));
+}
+
+fn finish(mut out: Map<String, Value>, decision: &str, reason: &str) -> Value {
+    out.insert("decision".into(), json!(decision));
     out.insert("reason".into(), json!(reason));
     Value::Object(out)
 }
 
 fn unknown_from(base: Map<String, Value>, why: &Unknown) -> Value {
     match why {
-        Unknown::ApiError(detail) => unknown(base, &format!("API_ERROR: {detail}")),
-        other => unknown(base, other.code()),
+        Unknown::ApiError(detail) => finish(base, "unknown", &format!("API_ERROR: {detail}")),
+        other => finish(base, "unknown", other.code()),
     }
 }
 
-/// The program's answer to one run. The input is the vault's `input_data`
-/// (docs/v2-design.md §3.3): this step reads `user`, `hl_address` and `trigger`.
-///
-/// - Any read that fails, or a margin mode the health formula doesn't describe, is
-///   `unknown`, and unknown never rescues.
-/// - Health at or above the trigger is `none`.
-/// - Under the trigger, request 3 reads health again. Still under, it stays `unknown`
-///   until the quote step (A5) exists; recovered, it is `none`.
-pub fn answer(stdin: &str, info: &mut dyn Info) -> Value {
+/// A deposit address for a stand-in quote: 64 hex characters, like 1Click's implicit
+/// accounts, and different for every user, reading and amount. The vault refuses any
+/// address it has paid before, so a repeat can't pay twice.
+pub fn stand_in_deposit_address(user: &str, observed_at_ms: u64, amount: u128) -> String {
+    let digest = Sha256::digest(format!("lifeline stand-in deposit\n{user}\n{observed_at_ms}\n{amount}").as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A 1Click ask for this user: their Hyperliquid address, refunding their own account.
+fn ask<'a>(input: &'a Input, amount: &'a str, dry: bool, now_ms: u64) -> Ask<'a> {
+    Ask { amount, recipient: &input.hl_address, refund_to: &input.refund_to, origin_asset: &input.origin_asset, dry, now_ms }
+}
+
+/// The rescue's size for this reading and fee, inside the vault's limits.
+fn sized(input: &Input, s: &Snapshot, withdraw_fee_usd: f64) -> Result<u128, &'static str> {
+    let size = size_rescue(&SizingInput {
+        account_value: s.account_value,
+        maintenance_margin_used: s.maintenance_margin_used,
+        // max_amount is already min(per-rescue cap, what's left today, reserve).
+        policy: SizingPolicy { target: input.target, max_per_rescue: &input.max_amount, max_per_day: &input.max_amount },
+        withdraw_fee_usd,
+        reserve: &input.max_amount,
+        spent_today: 0,
+    })
+    .ok_or("the rescue size can't be computed")?;
+    let max = digits(&input.max_amount).unwrap_or(0);
+    if size.amount < input.min_amount || size.amount > max {
+        return Err("the vault's limits leave less than the smallest rescue");
+    }
+    Ok(size.amount)
+}
+
+/// The program's answer to one run (docs/v2-design.md §3.5).
+pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
     let mut base = Map::new();
     base.insert("v".into(), json!(ANSWER_VERSION));
-    let input = match serde_json::from_str::<Value>(stdin) {
-        Ok(Value::Object(input)) => input,
-        Ok(_) => return unknown(base, "the input is not a JSON object"),
-        Err(_) => return unknown(base, "the input is not JSON"),
+    let raw = match serde_json::from_str::<Value>(stdin) {
+        Ok(Value::Object(raw)) => raw,
+        Ok(_) => return finish(base, "unknown", "the input is not a JSON object"),
+        Err(_) => return finish(base, "unknown", "the input is not JSON"),
     };
-    if let Some(user) = input.get("user").and_then(Value::as_str) {
+    if let Some(user) = raw.get("user").and_then(Value::as_str) {
         base.insert("user".into(), json!(user));
     }
-    let Some(address) = input.get("hl_address").and_then(Value::as_str) else {
-        return unknown(base, "the input has no hl_address");
-    };
-    base.insert("hl_address".into(), json!(address));
-    let Some(trigger) = input.get("trigger").and_then(to_number).filter(|t| *t > 0.0) else {
-        return unknown(base, "the input has no positive trigger");
+    if let Some(address) = raw.get("hl_address").and_then(Value::as_str) {
+        base.insert("hl_address".into(), json!(address));
+    }
+    let input = match parse_input(&raw) {
+        Ok(input) => input,
+        Err(why) => return finish(base, "unknown", why),
     };
 
-    let first = match read_account(info, address) {
+    // Requests 1 and 2.
+    let first = match read_account(net, &input.hl_address) {
         Ok((snapshot, _mode)) => snapshot,
         Err(why) => return unknown_from(base, &why),
     };
-    let (snapshot, decision, reason) = if first.health >= trigger {
-        (first, "none", "at or above the trigger")
-    } else {
-        // Request 3: still under the trigger on a second read? (After the quote, in A5.)
-        match read_health(info, address) {
-            Err(why) => return unknown_from(base, &why),
-            Ok(again) if again.health >= trigger => (again, "none", "recovered above the trigger on the second read"),
-            Ok(again) => (again, "unknown", "under the trigger; the quote step (A5) isn't wired yet"),
+    let mut out = base.clone();
+    put_reading(&mut out, &first);
+    if first.health >= input.trigger {
+        return finish(out, "none", "at or above the trigger");
+    }
+
+    // Request 4: a dry quote for 1Click's fee, on a first size without it.
+    let one_click = signed::public_key(signed::ONE_CLICK_QUOTE_SIGNER).expect("1Click's key is valid");
+    let draft = match sized(&input, &first, 0.0) {
+        Ok(amount) => amount,
+        Err(why) => return finish(out, "unknown", why),
+    };
+    let draft_text = draft.to_string();
+    let probe = match get_quote(net, &ask(&input, &draft_text, true, env.now_ms), &one_click) {
+        Ok(q) => q,
+        Err(why) => return finish(out, "unknown", &format!("the dry quote was refused: {why}")),
+    };
+    let Some(fee) = to_number(&json!(probe.withdraw_fee)) else { return finish(out, "unknown", "the dry quote's fee can't be read") };
+    let amount = match sized(&input, &first, fee / HYPERLIQUID_UNITS) {
+        Ok(amount) => amount,
+        Err(why) => return finish(out, "unknown", why),
+    };
+    let amount_text = amount.to_string();
+
+    // Request 5, or on testnet a stand-in quote: the deposit address and signed text.
+    let (deposit_address, quote_id, quote, signature) = match &env.stand_in_key {
+        Some(key) => {
+            let deposit = stand_in_deposit_address(&input.user, first.time_ms as u64, amount);
+            let q = stand_in::StandIn { user: &input.user, token: &input.token, amount: &amount_text, recipient: &input.hl_address, deposit_address: &deposit, now_ms: env.now_ms, refund_to: Some(&input.refund_to), timestamp_ms: None };
+            match stand_in::sign_quote(&q, key) {
+                Ok((text, signature)) => (deposit.clone(), format!("stand-in-{}", &deposit[..16]), text, signature),
+                Err(why) => return finish(out, "unknown", &format!("the stand-in quote can't be signed: {why}")),
+            }
         }
+        None => match get_quote(net, &ask(&input, &amount_text, false, env.now_ms), &one_click) {
+            Ok(q) => match (q.deposit_address, q.signed) {
+                (Some(deposit), Some(signed)) => (deposit, q.quote_id, signed.text, signed.signature),
+                _ => return finish(out, "unknown", "the live quote has no deposit address"),
+            },
+            Err(why) => return finish(out, "unknown", &format!("the live quote was refused: {why}")),
+        },
     };
 
-    let mut out = base;
-    out.insert("observed_at_ms".into(), json!(snapshot.time_ms as u64));
-    out.insert("account_value".into(), json!(number_text(snapshot.account_value)));
-    out.insert("maintenance_margin".into(), json!(number_text(snapshot.maintenance_margin_used)));
-    out.insert("health".into(), json!(number_text(snapshot.health)));
-    out.insert("decision".into(), json!(decision));
-    out.insert("reason".into(), json!(reason));
-    Value::Object(out)
+    // Request 3: still under the trigger with the quote in hand?
+    let latest = match read_health(net, &input.hl_address) {
+        Ok(s) => s,
+        Err(why) => return unknown_from(base, &why),
+    };
+    let mut out = base.clone();
+    put_reading(&mut out, &latest);
+    if latest.health >= input.trigger {
+        return finish(out, "none", "recovered above the trigger on the second read");
+    }
+    out.insert(
+        "rescue".into(),
+        json!({
+            "token": input.token, "amount": amount_text, "deposit_address": deposit_address,
+            "recipient": input.hl_address, "quote_id": quote_id, "quote": quote, "signature": signature,
+        }),
+    );
+    bounded(finish(out, "rescue", "under the trigger on both reads"))
 }
 
-/// What the program reads with outside a wasm32-wasip2 build: nothing. Every read fails,
-/// so a native run answers unknown.
+/// An answer the poke's deposit can't carry (over MAX_ANSWER_BYTES) becomes unknown,
+/// without the rescue, rather than a run that fails.
+pub fn bounded(answer: Value) -> Value {
+    if answer.to_string().len() <= MAX_ANSWER_BYTES {
+        return answer;
+    }
+    let Value::Object(mut out) = answer else { return answer };
+    out.remove("rescue");
+    finish(out, "unknown", "the answer would be over 2048 bytes")
+}
+
+/// What the program reads with outside a wasm32-wasip2 build: nothing. Every request
+/// fails, so a native run answers unknown.
 pub struct NoNetwork;
 
 impl Info for NoNetwork {
@@ -109,34 +256,43 @@ impl Info for NoNetwork {
     }
 }
 
+impl Quoter for NoNetwork {
+    fn quote(&mut self, _body: &Value) -> Result<Value, String> {
+        Err("no network outside the wasm32-wasip2 build".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const ENV: Env = Env { now_ms: 0, stand_in_key: None };
+
     #[test]
     fn answers_unknown_never_rescue_for_bad_input() {
+        let hl = "0x1111111111111111111111111111111111111111";
+        let full = |change: &dyn Fn(&mut Value)| {
+            let mut v = json!({ "v": 1, "user": "alice.testnet", "hl_address": hl, "trigger": "1.5", "target": "2", "max_amount": "3000000", "min_amount": "2000000",
+                "origin_asset": "nep141:usdc.testnet", "destination_asset": stand_in::DESTINATION_ASSET, "refund_to": "alice.testnet" });
+            change(&mut v);
+            v.to_string()
+        };
         for (input, reason) in [
-            ("", "the input is not JSON"),
-            ("not json", "the input is not JSON"),
-            ("[1,2]", "the input is not a JSON object"),
-            ("null", "the input is not a JSON object"),
-            (r#"{"v":1,"user":"alice.testnet"}"#, "the input has no hl_address"),
-            (r#"{"hl_address":"0x1111111111111111111111111111111111111111"}"#, "the input has no positive trigger"),
-            (r#"{"hl_address":"0x1111111111111111111111111111111111111111","trigger":"0"}"#, "the input has no positive trigger"),
+            ("".to_owned(), "the input is not JSON"),
+            ("[1,2]".to_owned(), "the input is not a JSON object"),
+            (full(&|v| { v.as_object_mut().unwrap().remove("hl_address"); }), "the input has no hl_address"),
+            (full(&|v| v["trigger"] = json!("0")), "the input has no positive trigger"),
+            (full(&|v| v["target"] = json!("1.4")), "the input has no target above the trigger"),
+            (full(&|v| v["max_amount"] = json!("3 USDC")), "the input has no max_amount"),
+            (full(&|v| v["origin_asset"] = json!("usdc.testnet")), "the origin asset isn't a NEP-141 token"),
+            (full(&|v| v["destination_asset"] = json!("1cs_v1:hypercore:erc20:0x6d1e7cde53ba9467b783cb7c530ce054")), "the destination asset isn't Hyperliquid perps USDC"),
+            (full(&|v| v["refund_to"] = json!("mallory.testnet")), "a failed swap must refund the user's own account"),
         ] {
-            let out = answer(input, &mut NoNetwork);
+            let out = answer(&input, &mut NoNetwork, &ENV);
             assert_eq!(out["v"], 1, "{input:?}");
             assert_eq!(out["decision"], "unknown", "{input:?}");
             assert_eq!(out["reason"], reason, "{input:?}");
         }
-    }
-
-    #[test]
-    fn a_failed_read_is_unknown_with_its_detail() {
-        let out = answer(r#"{"user":"alice.testnet","hl_address":"0x1111111111111111111111111111111111111111","trigger":1.5}"#, &mut NoNetwork);
-        assert_eq!(out["user"], "alice.testnet");
-        assert_eq!(out["decision"], "unknown");
-        assert_eq!(out["reason"], "API_ERROR: no network outside the wasm32-wasip2 build");
     }
 
     #[test]
@@ -146,5 +302,24 @@ mod tests {
         assert_eq!(number_text(12345.678901), "12345.678901");
         assert_eq!(number_text(0.1 + 0.2), "0.30000000000000004");
         assert_eq!(number_text(f64::INFINITY), "Infinity");
+    }
+
+    #[test]
+    fn an_answer_over_2048_bytes_loses_its_rescue_and_is_unknown() {
+        let small = json!({ "v": 1, "decision": "rescue", "rescue": { "quote": "x" } });
+        assert_eq!(bounded(small.clone()), small);
+        let big = json!({ "v": 1, "health": "1.2", "decision": "rescue", "reason": "r", "rescue": { "quote": "x".repeat(MAX_ANSWER_BYTES) } });
+        let out = bounded(big);
+        assert_eq!(out, json!({ "v": 1, "health": "1.2", "decision": "unknown", "reason": "the answer would be over 2048 bytes" }));
+    }
+
+    #[test]
+    fn stand_in_deposit_addresses_look_like_one_clicks_and_differ() {
+        let a = stand_in_deposit_address("alice.testnet", 1, 2_000_000);
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert_ne!(a, stand_in_deposit_address("alice.testnet", 2, 2_000_000));
+        assert_ne!(a, stand_in_deposit_address("bob.testnet", 1, 2_000_000));
+        assert_ne!(a, stand_in_deposit_address("alice.testnet", 1, 2_000_001));
     }
 }
