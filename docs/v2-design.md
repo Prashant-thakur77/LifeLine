@@ -1,6 +1,6 @@
 # Lifeline v2-beta: permissionless verified rescue (design)
 
-Status: design only, 29 November 2026, with the team's decisions on Q1–Q4 recorded in §5, and OutLayer's answers on R1 and R4 added on 1 December 2026. Nothing here is built, deployed or sent. Testnet first; mainnet is out of scope until the team decides otherwise.
+Status: design only, 29 November 2026, with the team's decisions on Q1–Q4 recorded in §5 (Q1 approved by both teammates on 1 December 2026), and OutLayer's answers on R1 and R4 added on 1 December 2026. Nothing here is built, deployed or sent. Testnet first; mainnet is out of scope until the team decides otherwise.
 
 **The idea.** Today a rescue happens only when Lifeline's keeper, the one account a user's policy names, calls `rescue`. In v2-beta **anyone** may call `poke(user)` on the vault. The vault then asks [OutLayer](https://app.outlayer.ai/docs/getting-started) to run one pinned WebAssembly program inside an Intel TDX enclave. That program reads the user's Hyperliquid health and, if it is under the trigger, fetches a signed 1Click quote. The result comes back to the vault in a callback. The vault then runs **the same rescue checks as v1**, unchanged, before any money moves.
 
@@ -230,7 +230,7 @@ The program's answer (stdout, JSON):
 
 A user's policy must allow pokes; nobody is moved to permissionless rescue silently.
 
-**Decided (Q1, 29 November 2026, pending Prashant's OK):** a new policy field `allow_poke`, **optional, default `false`**. A `set_policy` call that leaves it out keeps today's behaviour, so existing callers and stored policies need no change. It touches `set_policy`'s input, the contract's `PolicyInput` and the `packages/shared` types, which CLAUDE.md says both teammates approve, so step C7 waits for Prashant's OK.
+**Decided (Q1, 29 November 2026; approved by Prashant on 1 December 2026):** a new policy field `allow_poke`, **optional, default `false`**. A `set_policy` call that leaves it out keeps today's behaviour, so existing callers and stored policies need no change. It touches `set_policy`'s input, the contract's `PolicyInput` and the `packages/shared` types, which CLAUDE.md says both teammates approve. Both have: `packages/shared` now has `Policy.allowPoke?: boolean`, `ALLOW_POKE_DEFAULT = false` and `allowsPoke(policy)`, kept out of `POLICY_DEFAULTS` so policies built from the defaults don't send the field to today's vaults. Step C7 is unblocked.
 
 The rejected alternative was a sentinel, `keeper == <the vault's own account>` meaning "pokes only". It needs no schema change, but its meaning is hidden and the dashboard and verify page would have to explain it.
 
@@ -313,7 +313,7 @@ The loss is 1Click's fee per rescue (about 0.32 USDC) plus margin moved from the
 **R11. Privacy (low).** `input_data` and the answer are public on chain and in OutLayer's events [S-C L818-835]. They contain nothing that isn't already public: the Hyperliquid address is in the policy.
 
 **Decisions, 29 November 2026:**
-- **Q1, opt-in: `allow_poke`, optional, default `false`**, pending Prashant's OK because it touches `packages/shared` (§3.6). Step C7 waits for it.
+- **Q1, opt-in: `allow_poke`, optional, default `false`: approved** by Prashant on 1 December 2026, since it touches `packages/shared` (§3.6). The shared type is in; step C7 is unblocked.
 - **Q2, testnet quote source: option (A)**, the team's stand-in key held as an OutLayer secret that only this build can read, and only for runs the vault requests (§3.7).
 - **Q3, bounty: none** (§3.4).
 - **Q4, OutLayer: asked** about R1 (a date for deleting the full-access keys) and R4 (where outbound TLS ends). **Answered on 1 December 2026** by the OutLayer team [O-1]: R1 has no date and stays open as an accountable trust point, shown live on the verify page; R4 is resolved, since TLS runs inside the CVM.
@@ -351,7 +351,7 @@ Each step is one file or one function, ends with a check that prints real output
 4. C4. `on_health_result`, each branch with a unit test: `Err`, `None`, a wrong user, a stale `observed_at`, `none`, a refused rescue, a sent rescue. It **recomputes health** from the answer's `account_value / maintenance_margin` and refuses `"rescue"` unless that is below the policy trigger (§3.5). Unit tests: **a lying answer** (`decision: "rescue"` and `health: "1.1"`, but numbers that give health above the trigger) is refused with `NOT_BELOW_TRIGGER` and moves nothing. A maintenance margin of 0 and an unparsable number are refused as unknown. Health exactly at the trigger is refused, because the rule is strictly below.
 5. C5. A mock OutLayer contract for the sandbox (the way `tests/mock-ft` stands in for USDC) that yields and resumes with a fixed answer. Check: a sandbox test from `poke` to the USDC at the deposit address, the deposits refunded, and the 80 TGas fit (R8).
 6. C6. Sandbox: a forged answer that pays someone else, or a reused deposit address, is refused by the v1 rules.
-7. C7. The opt-in field `allow_poke` (optional, default `false`), once Prashant has approved the `packages/shared` change (Q1).
+7. C7. The opt-in field `allow_poke` (optional, default `false`) in the vault's `PolicyInput` and `set_policy`. The `packages/shared` side was approved and added on 1 December 2026 (Q1).
 
 **D. TypeScript**
 

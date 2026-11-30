@@ -11,6 +11,16 @@ export const POLICY_DEFAULTS = {
 } as const satisfies Omit<Policy, "user" | "hlAddress" | "paused">;
 
 /**
+ * `Policy.allowPoke` when it's missing: nobody is moved to permissionless rescue
+ * silently (docs/v2-design.md §3.6). Kept out of POLICY_DEFAULTS so policies built from
+ * those defaults don't send the field to vaults that don't know it.
+ */
+export const ALLOW_POKE_DEFAULT = false;
+
+/** Whether a policy allows pokes: only an explicit `true` does. */
+export const allowsPoke = (policy: Pick<Policy, "allowPoke">): boolean => policy.allowPoke ?? ALLOW_POKE_DEFAULT;
+
+/**
  * Allowed policy ranges. Also: trigger must be below warn, and target must be
  * above trigger. The vault's set_policy enforces the same ranges.
  */
