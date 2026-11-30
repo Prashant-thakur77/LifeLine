@@ -11,6 +11,12 @@ export type Policy = {
   maxPerDay: string;
   cooldownSec: number; // 120
   paused: boolean;
+  /**
+   * v2-beta: whether anyone may `poke` the vault to start a TEE-checked rescue for this
+   * user (docs/v2-design.md §3.6). Optional; missing means false, today's behaviour.
+   * Approved by both teammates on 1 December 2026.
+   */
+  allowPoke?: boolean;
 };
 
 export type HealthSnapshot = {

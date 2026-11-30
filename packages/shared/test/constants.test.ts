@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALLOW_POKE_DEFAULT,
+  allowsPoke,
   ASSETS,
   KEEPER_POLL_INTERVAL_SEC,
   MAX_QUOTE_AGE_SEC,
@@ -77,5 +79,19 @@ describe("assets from the 1Click token list", () => {
     expect(ASSETS.NEAR_USDC.decimals).toBe(6);
     expect(ASSETS.NEAR_WNEAR.assetId).toBe(`nep141:${ASSETS.NEAR_WNEAR.contractId}`);
     expect(ASSETS.NEAR_WNEAR.decimals).toBe(24);
+  });
+});
+
+describe("allow_poke (v2-beta opt-in)", () => {
+  it("is off unless a policy says true", () => {
+    expect(ALLOW_POKE_DEFAULT).toBe(false);
+    expect(allowsPoke({})).toBe(false);
+    expect(allowsPoke({ allowPoke: undefined })).toBe(false);
+    expect(allowsPoke({ allowPoke: false })).toBe(false);
+    expect(allowsPoke({ allowPoke: true })).toBe(true);
+  });
+
+  it("stays out of the defaults, so policies built from them don't send it to today's vaults", () => {
+    expect("allowPoke" in POLICY_DEFAULTS).toBe(false);
   });
 });
