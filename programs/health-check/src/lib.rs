@@ -12,6 +12,7 @@ pub mod health;
 pub mod number;
 pub mod oneclick;
 pub mod read;
+pub mod signed;
 pub mod sizing;
 pub mod stand_in;
 
