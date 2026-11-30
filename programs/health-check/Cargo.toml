@@ -17,6 +17,10 @@ path = "src/main.rs"
 [dependencies]
 # The version already locked by contracts/vault, so it builds offline from the local cache.
 serde_json = "1.0.154"
+# The stand-in quote signer (src/stand_in.rs). The versions contracts/vault locks.
+ed25519-dalek = "2.2"
+sha2 = "0.10"
+bs58 = "0.5"
 
 # Outbound HTTPS over wasi:http, only in the wasm32-wasip2 build. Pinned to the version
 # OutLayer's oracle-example locks (out-layer/oracle-example@888ae66, Cargo.lock), since
