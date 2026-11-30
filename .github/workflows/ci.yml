@@ -39,3 +39,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+
+  # v2-beta's OutLayer program (docs/v2-design.md §6, steps A1–A7). Its HTTP code only
+  # compiles for wasm32-wasip2, so clippy checks that target as well as the native one.
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: programs/health-check
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add wasm32-wasip2 && rustup component add clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: programs/health-check
+      # Fetch once with the lockfile, then build and test with no network.
+      - run: cargo fetch --locked
+      - run: cargo test --offline --locked
+      - run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - run: cargo clippy --offline --locked --target wasm32-wasip2 --bins -- -D warnings
