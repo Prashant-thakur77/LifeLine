@@ -26,8 +26,9 @@ Agreed by Soham and Prashant on 1 December 2026. It applies to every v2-beta ste
 | A5 | 1Click quote request and checks, and the testnet stand-in signer (a port of `signTestnetQuote`, held to the TypeScript's exact bytes and signatures). One live dry quote matched `pnpm --filter intents live-quote` | merged, #62 |
 | A6 | The full answer (§3.5 and below). The text 1Click signs, ported, gives exactly the text the vault's fixture holds; 1Click's signature is checked inside the program; answers stay under 2048 bytes | merged, #63 |
 | A7 | Reproducible build: `programs/health-check/build-reproducible.sh`. Three clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc` | merged, #63 |
+| B0 | The two fixes before any testnet run: the fee's dry quote prices mainnet USDC (refunding `wrap.near` in testnet mode), and the Hyperliquid API comes from the input (`hl_api`). New build: 564,970 bytes, SHA-256 `86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a`, the same on two clean builds | **open, #66** |
 
-The crate has 69 tests. CI runs them in its own `health-check` job (`cargo test --offline`, clippy on native and `wasm32-wasip2`), approved by you and added in #60.
+The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test --offline`, clippy on native and `wasm32-wasip2`), approved by you and added in #60.
 
 ### Pull requests since the design
 
@@ -70,13 +71,15 @@ E (the keyless testnet deploy) comes after both of us are done.
 ### Input: what `poke` sends (`input_data`, §3.3)
 
 ```json
-{"v":1,"user":"<NEAR account>","hl_address":"0x…","trigger":"1.5","target":"2",
+{"v":1,"user":"<NEAR account>","hl_address":"0x…","hl_api":"https://api.hyperliquid-testnet.xyz","trigger":"1.5","target":"2",
  "max_amount":"<min(max_per_rescue, left today, reserve), USDC base units>","min_amount":"2000000",
  "origin_asset":"nep141:<tokens[0]>","destination_asset":"1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054",
  "refund_to":"<the same NEAR account as user>"}
 ```
 
-The program answers `unknown` (and calls nothing) unless all of these hold: `hl_address` is `0x` plus 40 hex characters; `trigger` is a positive number (a JSON number or a numeric string); `target` is above the trigger; `max_amount` and `min_amount` are digit strings; `origin_asset` starts with `nep141:`; `destination_asset` is exactly Hyperliquid perps USDC; `refund_to` equals `user`. It uses `hl_address` as given for the quote and the answer, so pass the policy's lowercase address, the form the vault compares against.
+`hl_api` is a vault init argument (design §3.2), the same in every poke: `https://api.hyperliquid.xyz` on mainnet, `https://api.hyperliquid-testnet.xyz` on testnet. It must never come from the poker.
+
+The program answers `unknown` (and calls nothing) unless all of these hold: `hl_api` is exactly one of those two values; in mainnet mode (no stand-in key) it is mainnet's; `hl_address` is `0x` plus 40 hex characters; `trigger` is a positive number (a JSON number or a numeric string); `target` is above the trigger; `max_amount` and `min_amount` are digit strings; `origin_asset` starts with `nep141:`; `destination_asset` is exactly Hyperliquid perps USDC; `refund_to` equals `user`. It uses `hl_address` as given for the quote and the answer, so pass the policy's lowercase address, the form the vault compares against.
 
 ### Output: the answer (stdout, one JSON value, §3.5)
 
@@ -92,13 +95,15 @@ The program answers `unknown` (and calls nothing) unless all of these hold: `hl_
 
 `rescue` holds exactly `rescue`'s arguments: `token` (the account ID, `nep141:` removed), `amount` (USDC base units, string), `deposit_address`, `recipient` (= `hl_address`), `quote_id` (1Click's `correlationId`, or `stand-in-<16 hex>` on testnet), `quote` (the exact text that was signed) and `signature` (`ed25519:<base58>`).
 
-**Reasons** the program gives: `at or above the trigger`; `recovered above the trigger on the second read`; `under the trigger on both reads` (the only `rescue`); and for `unknown`: an input error (above), `INVALID_ADDRESS`, `API_ERROR: <detail>`, `MALFORMED_RESPONSE`, `ISOLATED_ONLY`, `INCONSISTENT_MARGIN`, `UNKNOWN_MARGIN_MODE`, `PORTFOLIO_MARGIN`, `the vault's limits leave less than the smallest rescue`, `the dry quote was refused: …`, `the live quote was refused: …`, `the stand-in quote can't be signed: …`, `the dry quote's fee can't be read`, `the live quote has no deposit address`, `the answer would be over 2048 bytes`.
+**Reasons** the program gives: `at or above the trigger`; `recovered above the trigger on the second read`; `under the trigger on both reads` (the only `rescue`); and for `unknown`: an input error (above), `INVALID_ADDRESS`, `API_ERROR: <detail>`, `MALFORMED_RESPONSE`, `ISOLATED_ONLY`, `INCONSISTENT_MARGIN`, `UNKNOWN_MARGIN_MODE`, `PORTFOLIO_MARGIN`, `the vault's limits leave less than the smallest rescue`, `the dry quote was refused: …`, `the live quote was refused: …`, `the stand-in quote can't be signed: …`, `the dry quote's fee can't be read`, `the live quote has no deposit address`, `the answer would be over 2048 bytes`, `the Hyperliquid API isn't one a vault can name`, `a live 1Click quote pays Hyperliquid mainnet, not the API this vault names`.
+
+**The fee's dry quote** always prices mainnet USDC (1Click has no testnet and doesn't list the testnet token; the fee is the same) and, in testnet mode, refunds `wrap.near` (1Click refuses refund accounts that don't exist on mainnet). It is dry, so it has no deposit address and nothing can be paid through it. The quote in `rescue` still names the vault's `origin_asset` and the user.
 
 **What the vault must still check itself** (the program's word is not enough): `user` and `hl_address` against the pending poke and policy; `observed_at_ms` within 60 s of block time; health recomputed from the two numbers, strictly below the trigger; then every v1 rule through `check_rescue`, including the quote's signature against the vault's own `quote_signer`. Answers measured: 130 to 1,390 bytes; with 1Click's real live quote text, 1,694 bytes.
 
 ### A real answer from the program
 
-Run live on 30 November 2026, 21:32 UTC, with `wasmtime run -S http` against a public Hyperliquid account under a 1.5 trigger. It ran in testnet mode with a **throwaway stand-in key** (seed bytes 7, 7, 7, …; `programs/health-check/tests/fixtures/stand-in-quote.json`), so the only 1Click call was a dry quote, and no real vault would accept this quote. Input: user `demo.near`, trigger 1.5, target 2, `max_amount` 25 USDC.
+Made by the A6 build (before B0 added `hl_api` to the input; the answer's format didn't change). Run live on 30 November 2026, 21:32 UTC, with `wasmtime run -S http` against a public Hyperliquid account under a 1.5 trigger. It ran in testnet mode with a **throwaway stand-in key** (seed bytes 7, 7, 7, …; `programs/health-check/tests/fixtures/stand-in-quote.json`), so the only 1Click call was a dry quote, and no real vault would accept this quote. Input: user `demo.near`, trigger 1.5, target 2, `max_amount` 25 USDC.
 
 ```json
 {"account_value":"490088.787987","decision":"rescue","health":"1.3336883421705927","hl_address":"0x1f250df59a777d61cb8bd043c12970f3afe4f925","maintenance_margin":"367468.75","observed_at_ms":1796074357269,"reason":"under the trigger on both reads","rescue":{"amount":"25000000","deposit_address":"b74fc2bf1167825d5cd7de0d8800dbbfbe530497a1ff3226da31e8b6930304d0","quote":"{\"amount\":\"25000000\",\"amountIn\":\"25000000\",\"amountOut\":\"2468220000\",\"minAmountOut\":\"2443220000\",\"withdrawFee\":\"31530000\",\"depositAddress\":\"b74fc2bf1167825d5cd7de0d8800dbbfbe530497a1ff3226da31e8b6930304d0\",\"depositType\":\"ORIGIN_CHAIN\",\"destinationAsset\":\"1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054\",\"dry\":false,\"originAsset\":\"nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1\",\"recipient\":\"0x1f250df59a777d61cb8bd043c12970f3afe4f925\",\"recipientType\":\"DESTINATION_CHAIN\",\"refundTo\":\"demo.near\",\"refundType\":\"ORIGIN_CHAIN\",\"slippageTolerance\":100,\"swapType\":\"EXACT_INPUT\",\"timestamp\":\"2026-11-30T21:32:31.486Z\"}","quote_id":"stand-in-b74fc2bf1167825d","recipient":"0x1f250df59a777d61cb8bd043c12970f3afe4f925","signature":"ed25519:52uQUwUc4syWjaK9LKb1sGrxZJmwc1VU83ckBPUu4qBpzDQF6caADRzTGvabHBpiA7xBmvBPcv9hJkxV1M9qYQuj","token":"17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1"},"user":"demo.near","v":1}
@@ -121,9 +126,7 @@ Run live on 30 November 2026, 21:32 UTC, with `wasmtime run -S http` against a p
 - **The keyless testnet accounts can't be reused.** `lifeline-keyless.testnet` (24 Nov, no rescues) and `vault-v2.soham-lifeline.testnet` with `keeper-v2.soham-lifeline.testnet` (28 Nov, one 2 test USDC rescue for `soham-lifeline.testnet`) have no keys. Nobody can deploy new code to them, so the v2-beta vault needs a **new account** (E1). Their records are in [research/v2/RESULTS.md](../research/v2/RESULTS.md), and the verify page reads them.
 - **Never touch mainnet v1.** `vault.lifeline-hq.near` (code `FUWd4fuX…`, still with its full-access key) holds the team's own mainnet user's 1.148452 USDC reserve, in real USDC, and `keeper.lifeline-hq.near`'s only key can call `rescue`. v2-beta deploys nothing there and sends nothing there; any mainnet transaction needs the human's OK first (CLAUDE.md, rule 5).
 - **The program's hash changes with every change to its source, lockfile or image.** C2 pins one hash at init, fixed for life once the key is gone, so build the program from the exact commit you deploy with (`build-reproducible.sh` prints it) and only after the program is final.
-- **Two program fixes needed before testnet runs (Soham, before B3):**
-  1. The dry quote for the fee goes to mainnet 1Click with the vault's `origin_asset`. On testnet that's `nep141:usdc.lifeline-team.testnet`, which 1Click doesn't list, so every testnet poke would answer `unknown` (`the dry quote was refused`). In stand-in mode the program should take the fee without a dry quote, or quote mainnet USDC for it.
-  2. The program reads mainnet Hyperliquid only (`api.hyperliquid.xyz`, fixed). E3's "Hyperliquid testnet position" needs either a testnet read in testnet mode, or a mainnet address with a trigger set above its health, said plainly.
+- **The two program fixes for testnet are in B0 (#66).** The fee's dry quote prices mainnet USDC and, in testnet mode, refunds `wrap.near`. The Hyperliquid API comes from the vault's `hl_api` init argument. So the new vault needs `hl_api` among its init args (C2) and in every `input_data` (C3). Checked live on 30 November 2026 with a testnet-shaped input: Hyperliquid testnet `0xabed…a161` read health 64.317 (`none`), and with the trigger set to 70, above its health on purpose, answered `rescue` in `usdc.lifeline-team.testnet`.
 
 ## Who owns what in v2-beta
 

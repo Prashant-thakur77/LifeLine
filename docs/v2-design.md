@@ -170,6 +170,7 @@ v2-beta is **a new vault build on a new account**, deployed keyless like `vault-
 | `outlayer` | `outlayer.testnet` | The only account `request_execution` goes to |
 | `program` | `{sha256, build_target: "wasm32-wasip2", urls: [up to 3 https mirrors]}` | The pin. A poker picks a mirror by index; all share one hash, so a dead host costs liveness, not safety |
 | `limits` | `{max_instructions: 2e9, max_memory_mb: 128, max_execution_seconds: 30}` | Callers can't pick limits so tight that the run fails on purpose |
+| `hl_api` | `"https://api.hyperliquid-testnet.xyz"` (mainnet: `"https://api.hyperliquid.xyz"`) | The Hyperliquid API the program reads, passed in every `input_data`, so a poker can never choose it. The program accepts only these two values (added in B0, 30 November 2026) |
 
 ### 3.3 `poke(user, mirror)`: payable, anyone
 
@@ -186,7 +187,8 @@ Then:
 
 - Store `PendingPoke {caller, nonce, at_block, storage_held}`.
 - Build `input_data` from chain state only:
-  `{"v":1, "user", "hl_address", "trigger", "target", "max_amount": min(max_per_rescue, left_today, reserve), "min_amount": "2000000", "origin_asset": "nep141:<tokens[0]>", "destination_asset", "refund_to": user}`.
+  `{"v":1, "user", "hl_address", "hl_api": <init arg>, "trigger", "target", "max_amount": min(max_per_rescue, left_today, reserve), "min_amount": "2000000", "origin_asset": "nep141:<tokens[0]>", "destination_asset", "refund_to": user}`.
+  The program prices 1Click's fee with a dry quote for **mainnet** USDC whatever `origin_asset` is, since 1Click has no testnet and doesn't list the testnet token (the fee is the same). In testnet mode that dry quote refunds `wrap.near`, because 1Click refuses refund accounts that don't exist on mainnet; a dry quote has no deposit address, so nothing can be paid through it. The quote the vault checks still names `origin_asset` and the user. Without a stand-in key (mainnet mode) the program answers `unknown` unless `hl_api` is mainnet's: a live 1Click quote pays Hyperliquid mainnet.
 - Call `request_execution(WasmUrl(program.urls[mirror], sha256, target), limits, input_data, secrets_ref, "Json", payer = caller, null)`. It gets `attached − storage_held` and all unreserved gas, then `.then(on_health_result(user, nonce))` with **80 TGas** of static gas: the v1 rescue needs at least 60 TGas ([L-vault L40-45]).
 
 ### 3.4 Who pays, and refunds
@@ -336,6 +338,7 @@ Each step is one file or one function, ends with a check that prints real output
 
 **B. On OutLayer testnet, no vault yet** (testnet NEAR only)
 
+0. B0. Two program fixes before any testnet run (done 30 November 2026): the fee's dry quote prices mainnet USDC, and the Hyperliquid API base comes from `input_data` (`hl_api`, §3.2 and §3.3). Check: `cargo test`, then live runs on a testnet-shaped input against Hyperliquid testnet and mainnet, and a reproducible rebuild.
 1. B1. `outlayer upload` to `test.fastfs.io` [S-WT L1236-1241]; record the URL and SHA-256.
 2. B2. Store the testnet stand-in key secret with the `WasmHash` accessor and `Predecessor` condition, if option (A) [S-C L535-582].
 3. B3. One `request_execution` from a plain testnet account with a dry-only input. Check: `execution_completed`, the output and the charge [S-C L837-859].
