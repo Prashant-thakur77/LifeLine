@@ -2,6 +2,17 @@
 
 Written 1 December 2026 for Prashant, who picks up the vault (C), the TypeScript (D) and the verify page. The design is [docs/v2-design.md](v2-design.md); the step names (A1, C3, …) are from its §6. Everything is testnet; **nothing in v2-beta touches mainnet.**
 
+## Working agreement for v2-beta
+
+Agreed by Soham and Prashant on 1 December 2026. It applies to every v2-beta step, whoever does it (CLAUDE.md, "How to work", points here).
+
+1. **One step per session** (C1, then C2, …), each on its own branch and pull request. Never start the next step unasked.
+2. **End every step with a report:** what changed (the files); the check's real output (test counts, sandbox output); the PR link and its CI status; anything uncertain or different from [docs/v2-design.md](v2-design.md); and the next step proposed.
+3. **C4 (`on_health_result`), C5 (the sandbox poke to rescue) and C6 (forged answers) are security-critical.** Open the PR and report, but **do not merge until Soham replies "approved"**.
+4. **Testnet only.** Never send a transaction to mainnet, and never touch `vault.lifeline-hq.near` or `keeper.lifeline-hq.near`.
+5. **The answer JSON is the only interface between `programs/` and `contracts/vault`:** §3.5 of the design and [the contract below](#the-contract-between-the-vault-and-the-program). Change it only through a docs PR both approve.
+6. **Honest claims.** Say it the way it is: "anyone can start a rescue; a pinned program in a TEE via OutLayer decides; OutLayer's operator keys are still a trust point."
+
 ## What's done
 
 ### The OutLayer program (`programs/health-check`): A1–A7
@@ -13,8 +24,8 @@ Written 1 December 2026 for Prashant, who picks up the vault (C), the TypeScript
 | A3 | `size()`, held to every case of `sizing.test.ts` | merged, #60 |
 | A4 | Hyperliquid reads over `wasi:http` (requests 1–3). The health matched `pnpm --filter hyperliquid live` to the last digit on 4 live accounts | merged, #60 |
 | A5 | 1Click quote request and checks, and the testnet stand-in signer (a port of `signTestnetQuote`, held to the TypeScript's exact bytes and signatures). One live dry quote matched `pnpm --filter intents live-quote` | merged, #62 |
-| A6 | The full answer (§3.5 and below). The text 1Click signs, ported, gives exactly the text the vault's fixture holds; 1Click's signature is checked inside the program; answers stay under 2048 bytes | **open, #63**, CI green |
-| A7 | Reproducible build: `programs/health-check/build-reproducible.sh`. Three clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc` | **open, #63**, CI green |
+| A6 | The full answer (§3.5 and below). The text 1Click signs, ported, gives exactly the text the vault's fixture holds; 1Click's signature is checked inside the program; answers stay under 2048 bytes | merged, #63 |
+| A7 | Reproducible build: `programs/health-check/build-reproducible.sh`. Three clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc` | merged, #63 |
 
 The crate has 69 tests. CI runs them in its own `health-check` job (`cargo test --offline`, clippy on native and `wasm32-wasip2`), approved by you and added in #60.
 
@@ -28,7 +39,8 @@ The crate has 69 tests. CI runs them in its own `health-check` job (`cargo test 
 | #60 | `programs/health-check` A1–A4, and its CI job | merged 30 Nov |
 | #61 | `Policy.allowPoke` in `packages/shared` (your Q1 approval) | merged 30 Nov |
 | #62 | A5 | merged 30 Nov |
-| #63 | A6 and A7 | open, CI green, waiting to merge |
+| #63 | A6 and A7 | merged 30 Nov |
+| #64 | This handover | merged 30 Nov |
 
 ## What's next for you
 
@@ -125,4 +137,4 @@ As agreed for v2-beta on 1 December 2026:
 | `apps/web` (the verify page, D2) | Prashant |
 | `packages/shared` | both approve every change |
 
-CLAUDE.md's "Who owns what" table still shows the v1 split (it gives `contracts/vault` and `apps/web` to A). Update it there if this split is meant to last beyond v2-beta.
+CLAUDE.md's "Who owns what" table shows the same split.

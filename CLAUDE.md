@@ -20,18 +20,22 @@ Submit by **14 Nov, 20:00 IST**. Hard deadline: 14 Nov, 23:59 UTC. Tracks: `defi
 - After each micro-task, run the tests or the live script and show the real output.
 - Commit when the check passes. The human ticks the task in the Status tracker when its Done-when is met.
 - Work on your own branch: `a/<task>` or `b/<task>`, e.g. `a/A4-vault`. Merge to `main` through a pull request once CI passes. Pull `main` at the start of every session.
+- v2-beta work follows the [working agreement at the top of docs/v2-status.md](docs/v2-status.md#working-agreement-for-v2-beta): one step per session on its own branch and PR, a report at the end of each, and C4, C5 and C6 merged only after Soham replies "approved".
 
 ## Who owns what
 
 A never edits B's folders and B never edits A's. To ask the other side for something, write it in the Status tracker or tell your human to message them.
 
+A is Soham and B is Prashant. For v2-beta (from 1 December 2026, agreed by both) `contracts/vault` and `apps/web` moved from A to B, and `programs/` is A's.
+
 | Folder | Owner | What lives there |
 | --- | --- | --- |
 | `packages/shared` | B creates, both approve changes | Types and constants both sides import |
 | `spike/` | A | Day-1 throwaway scripts. Kept as evidence, never imported |
-| `contracts/vault` | A | The NEAR vault contract (Rust) and its tests |
+| `programs/` | A | `programs/health-check`: v2-beta's OutLayer program (Rust, wasm32-wasip2) and its tests |
+| `contracts/vault` | B | The NEAR vault contract (Rust) and its tests |
 | `packages/intents` | A | 1Click client: tokens, quote, deposit, status polling |
-| `apps/web` | A | Dashboard |
+| `apps/web` | B | Dashboard and the verify page |
 | `packages/hyperliquid` | B | Reads positions and margin from Hyperliquid's info API |
 | `packages/policy` | B | The Leash policy engine: a pure function, no network calls |
 | `apps/keeper` | B | Watch loop, rescue orchestration, audit log, REST API |
@@ -98,7 +102,7 @@ Both sides build against these at the same time. Neither side changes them witho
 - REST response shapes: `packages/shared/src/api.ts`.
 - Fake data for every endpoint: `packages/shared/fixtures`. Import from `@lifeline/shared/fixtures`, or read the JSON.
 
-**Vault contract methods** (A builds these; B's keeper calls `rescue`)
+**Vault contract methods** (A built v1's; from v2-beta B owns the vault; B's keeper calls `rescue`)
 
 | Method | Who can call | What it does |
 | --- | --- | --- |
