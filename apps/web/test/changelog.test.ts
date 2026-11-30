@@ -19,3 +19,9 @@ test("it and the README list the same later releases", () => {
 test("a line it can't read stops the build", () => {
   expect(() => parseChangelog("## A\n- soon · v2 · x")).toThrow(/can't read/);
 });
+test("Windows line endings read the same as Unix ones", () => {
+  const text = "## A\n- 2026-11-30 · v1.14.0 · x\n- 2026-11-28 · v1.13.0 · y\n";
+  const crlf = text.replace(/\n/g, "\r\n");
+  expect(parseChangelog(crlf)).toEqual(parseChangelog(text));
+  expect(parseChangelog(crlf)[0]!.releases[0]).toEqual({ date: "2026-11-30", tag: "v1.14.0", line: "x" });
+});
