@@ -1,6 +1,6 @@
 # Lifeline v2-beta: permissionless verified rescue (design)
 
-Status: design only, 29 November 2026, with the team's decisions on Q1–Q4 recorded in §5. Nothing here is built, deployed or sent. Testnet first; mainnet is out of scope until the team decides otherwise.
+Status: design only, 29 November 2026, with the team's decisions on Q1–Q4 recorded in §5, and OutLayer's answers on R1 and R4 added on 1 December 2026. Nothing here is built, deployed or sent. Testnet first; mainnet is out of scope until the team decides otherwise.
 
 **The idea.** Today a rescue happens only when Lifeline's keeper, the one account a user's policy names, calls `rescue`. In v2-beta **anyone** may call `poke(user)` on the vault. The vault then asks [OutLayer](https://app.outlayer.ai/docs/getting-started) to run one pinned WebAssembly program inside an Intel TDX enclave. That program reads the user's Hyperliquid health and, if it is under the trigger, fetches a signed 1Click quote. The result comes back to the vault in a callback. The vault then runs **the same rescue checks as v1**, unchanged, before any money moves.
 
@@ -73,7 +73,7 @@ request_execution(source, resource_limits?, input_data?, secrets_ref?, response_
 3. The operator `worker.outlayer.testnet` gets a worker key only through `register_worker_key`. That method verifies the TDX quote with Intel's DCAP and Intel collateral it caches, and requires TCB `UpToDate`. All five measurements (MRTD, RTMR0–3) must match a DAO-approved build, and the key must be the quote's `report_data`. The key is then added as a function-call key on `outlayer.testnet` for four methods, with a 10 NEAR allowance [S-WA L31-73], [S-RC L43-61], [D-TEE].
 4. On 29 November 2026 `worker.outlayer.testnet` held 27 keys. 26 are function-call keys with receiver `outlayer.testnet` and exactly those four methods [C-3].
 
-**The gap (see §5, R1).** Step 3 holds only if nothing else can put a key on `worker.outlayer.testnet` or change `outlayer.testnet`'s code. On 29 November 2026 `outlayer.testnet`, `worker.outlayer.testnet` and `dao.outlayer.testnet` each held **one full-access key**, the same one: `ed25519:4fs2U8sGGkPfLSSCBfVN7HfZCL9pMnKdbuMgeCeETXcE`. Mainnet is the same: `outlayer.near` and `worker.outlayer.near` share `ed25519:FsjyGtuP4d1LTFAzv1Gm5uBF8P29oZtSG6GAFJrndje7` [C-3]. OutLayer's own threat model says the operator account "holds none" and notes the main contract "would accept results signed with it" [S-WA L202]. Its contract README calls the v14 migration "the last deploy made with the contract account's full-access key" [S-C L915-917]. Today, whoever holds that key can post any output as if a worker had produced it.
+**The gap (see §5, R1).** Step 3 holds only if nothing else can put a key on `worker.outlayer.testnet` or change `outlayer.testnet`'s code. On 29 November 2026 `outlayer.testnet`, `worker.outlayer.testnet` and `dao.outlayer.testnet` each held **one full-access key**, the same one: `ed25519:4fs2U8sGGkPfLSSCBfVN7HfZCL9pMnKdbuMgeCeETXcE`. Mainnet is the same: `outlayer.near` and `worker.outlayer.near` share `ed25519:FsjyGtuP4d1LTFAzv1Gm5uBF8P29oZtSG6GAFJrndje7` [C-3]. OutLayer's own threat model says the operator account "holds none" and notes the main contract "would accept results signed with it" [S-WA L202]. Its contract README calls the v14 migration "the last deploy made with the contract account's full-access key" [S-C L915-917]. Today, whoever holds that key can post any output as if a worker had produced it. OutLayer's team says the keys are an unused transition-period backup with no deletion date yet, and that any use would be a public transaction on chain [O-1].
 
 ### 1.5 Cost per execution and who pays
 
@@ -135,7 +135,7 @@ For the same limits with no output, the estimate is 0.0040002 NEAR [C-5]. **Char
 
 Test it locally with `wasmtime run -S http` before OutLayer [S-WT L311].
 
-**Open on HTTPS:** where TLS terminates for outbound calls isn't documented (§5, R4). Whether a 1Click JWT is needed for these quotes is also open: today's keeper sends none ([L-intents]). If one is needed, it goes in an OutLayer secret (§3.7).
+**HTTPS:** TLS for outbound calls runs inside the CVM, with no proxy in between (§5, R4, resolved by OutLayer's answer [O-1]). Still open: whether a 1Click JWT is needed for these quotes is also open: today's keeper sends none ([L-intents]). If one is needed, it goes in an OutLayer secret (§3.7).
 
 ---
 
@@ -283,6 +283,8 @@ The proof of "unchanged" is that every existing vault unit and sandbox test pass
 
 **R1. OutLayer's operator and contract still have full-access keys (high).** See §1.4 and [C-3]. Until they are deleted, OutLayer's key holder can resolve any request with any output, and can redeploy `outlayer.testnet`.
 
+OutLayer's answer, 1 December 2026 [O-1]: "No date yet. The keys are a transition-period backup and aren't used: builds and upgrades go only through DAO votes. Any use would be a public transaction on chain." **R1 stays open.** It's an accountable trust point rather than a hidden one: any use of those keys is visible on chain. The verify page shows the keys live (step D2), so anyone can see whether they are still there and whether they have been used.
+
 The bound on what that costs a user is the same as a compromised v1 keeper key. All a forged answer can do is fire rescues the v1 checks allow:
 - the money goes only to the user's own Hyperliquid address;
 - each rescue rides on a quote signed by `quote_signer`: 1Click on mainnet, the team's stand-in on testnet;
@@ -294,7 +296,7 @@ The loss is 1Click's fee per rescue (about 0.32 USDC) plus margin moved from the
 
 **R3. Liveness depends on OutLayer, FastFS and the mirrors (medium).** The operator can censor or stop [D-TV]. Every `WasmUrl` mirror must stay up [S-WK L98]. Mitigations: up to 3 mirrors, keeping the keeper path, and stale requests settle by themselves [S-C L161-184].
 
-**R4. How outbound TLS leaves the enclave isn't documented (medium, unknown).** `wasi:http` passes an "egress audit" [S-WK L164-168]. [D-TV] mentions a "TLS-in-TEE" gateway for self-hosted nodes, but not for outbound calls. If TLS ended outside the CVM, a host could alter Hyperliquid's answer. This needs asking OutLayer before mainnet.
+**R4. How outbound TLS leaves the enclave (resolved, 1 December 2026).** `wasi:http` passes an "egress audit" [S-WK L164-168]. [D-TV] mentions a "TLS-in-TEE" gateway for self-hosted nodes, but not for outbound calls. If TLS ended outside the CVM, a host could alter Hyperliquid's answer. OutLayer's answer [O-1]: "Inside the CVM. The worker opens the connection and runs TLS itself, with the certificate roots built into the attested worker image. No proxy or gateway sits in between, and the host sees only ciphertext." So a host can't alter Hyperliquid's or 1Click's answer without breaking TLS, and the certificate roots are covered by the worker's attested measurements. This rests on OutLayer's word and the attested image, like the rest of the worker.
 
 **R5. A geofenced or blocked Hyperliquid (medium, unknown).** Worker operators exclude routes their node can't reach [S-WK L172-182]. If no worker can reach `api.hyperliquid.xyz`, pokes time out and the poker pays the base fee.
 
@@ -314,7 +316,7 @@ The loss is 1Click's fee per rescue (about 0.32 USDC) plus margin moved from the
 - **Q1, opt-in: `allow_poke`, optional, default `false`**, pending Prashant's OK because it touches `packages/shared` (§3.6). Step C7 waits for it.
 - **Q2, testnet quote source: option (A)**, the team's stand-in key held as an OutLayer secret that only this build can read, and only for runs the vault requests (§3.7).
 - **Q3, bounty: none** (§3.4).
-- **Q4, OutLayer: asked** about R1 (a date for deleting the full-access keys) and R4 (where outbound TLS ends). No answer recorded yet; R1 and R4 stay open until one is.
+- **Q4, OutLayer: asked** about R1 (a date for deleting the full-access keys) and R4 (where outbound TLS ends). **Answered on 1 December 2026** by the OutLayer team [O-1]: R1 has no date and stays open as an accountable trust point, shown live on the verify page; R4 is resolved, since TLS runs inside the CVM.
 
 ---
 
@@ -388,6 +390,9 @@ Each step is one file or one function, ends with a check that prints real output
 - [S-WK] `B/worker/README.md`, network and WASM fetch
 - [S-EX] `B/worker/src/executor/README.md`, sandbox
 - `B/wasi-examples/WASM_ENV_VARS.md#L143`: `NEAR_PREDECESSOR_ID` is given to the program
+
+**OutLayer's answers:**
+- [O-1] The OutLayer team's written answers to our questions on R1 and R4, received 1 December 2026. Quoted in full in §5.
 
 **Chain reads, 29 November 2026** (view calls only, no transactions):
 - [C-1] `outlayer.testnet` `get_config` → `["owner.outlayer.testnet","worker.outlayer.testnet"]`; `is_paused` → `false`; `get_storage_version` → `"14"`; code hash `8ue47yKMjCL9gxi9Zcv1MRdBf18k9jyjrcCVGcweN265`

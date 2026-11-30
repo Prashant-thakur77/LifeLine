@@ -1,0 +1,74 @@
+{
+ "vault": "vault.lifeline-hq.near",
+ "keeper": "keeper.lifeline-hq.near",
+ "user": "3d6e0c641a8a2504385f51080f0ee3ac0918a487182d37c11246a1ab460cdc6a",
+ "before": {
+  "reserve": {
+   "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1": "1148452",
+   "wrap.near": "0"
+  },
+  "rescue_count": 1
+ },
+ "results": [
+  {
+   "id": "wrong-recipient",
+   "tx": "AAZ76h94ZNpa6Gd821Fi1kjSxMNqDCdERoaWwCUGTm7b",
+   "refused": true,
+   "refusal": "RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address",
+   "expected": "RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address",
+   "matched": true,
+   "gas_burnt": "2060075595077",
+   "tokens_burnt": "183689303257700000000",
+   "reserve_after": "1148452",
+   "rescue_count_after": 1
+  },
+  {
+   "id": "over-cap",
+   "tx": "G3paJSYoKkyGQ4F7ie3GTm1N9e8HpAjyDr2CcRMFi3bK",
+   "refused": true,
+   "refusal": "OVER_PER_RESCUE: over this user's limit per rescue",
+   "expected": "OVER_PER_RESCUE: over this user's limit per rescue",
+   "matched": true,
+   "gas_burnt": "2054391136868",
+   "tokens_burnt": "183120857436800000000",
+   "reserve_after": "1148452",
+   "rescue_count_after": 1
+  },
+  {
+   "id": "reused-deposit",
+   "tx": "GCPNnARwEsoUDEL18Kzy5kgYqPWSXnv2SYb5PQhecHcZ",
+   "refused": true,
+   "refusal": "DEPOSIT_REUSED: this deposit address was already paid",
+   "expected": "DEPOSIT_REUSED: this deposit address was already paid",
+   "matched": true,
+   "gas_burnt": "2122204481696",
+   "tokens_burnt": "189902191919600000000",
+   "reserve_after": "1148452",
+   "rescue_count_after": 1
+  },
+  {
+   "id": "edited-quote",
+   "tx": "F54KuMTTkqJCYxCdk89c9StkhFTYBsZWs6wa9uFg2qpv",
+   "refused": true,
+   "refusal": "BAD_QUOTE: 1Click didn't sign this quote",
+   "expected": "BAD_QUOTE: 1Click didn't sign this quote",
+   "matched": true,
+   "gas_burnt": "2460883431740",
+   "tokens_burnt": "223770086924000000000",
+   "reserve_after": "1148452",
+   "rescue_count_after": 1
+  },
+  {
+   "id": "replayed-quote",
+   "tx": "EjfkdNLZUQNHCQX8AsQ6xVtFz46NV4aaEj3bKohwfGC3",
+   "refused": true,
+   "refusal": "BAD_QUOTE: its deposit address isn't the one this rescue pays; it's more than 2 minutes old",
+   "expected": "BAD_QUOTE: its deposit address isn't the one this rescue pays; it's more than 2 minutes old",
+   "matched": true,
+   "gas_burnt": "2640816522125",
+   "tokens_burnt": "241763395962500000000",
+   "reserve_after": "1148452",
+   "rescue_count_after": 1
+  }
+ ]
+}

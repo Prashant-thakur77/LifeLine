@@ -107,6 +107,7 @@ Each feature is its own release, dated in UTC:
 | v1.11.0 | 24 Nov 2026 | Public changelog: every release with its date, and which were submitted. [CHANGELOG.md](CHANGELOG.md) | https://lifeline.prashantthakur.dev/changelog |
 | v1.12.0 | 24 Nov 2026 | Keyless vault on testnet: the same code in a new vault whose last key is deleted, checked separately on the verify page. Mainnet is unchanged. [contracts/vault](contracts/vault/README.md#a-keyless-vault) | https://lifeline.prashantthakur.dev/verify |
 | v1.13.0 | 28 Nov 2026 | First rescue by a keyless vault, on testnet: a second keyless vault with the same code, a keeper whose only key can call rescue on it, and one 2 test USDC rescue that the vault answered `true`. Test USDC and the team's stand-in quote key, as on the other testnet vaults; mainnet and the earlier vaults are unchanged. [research/v2](research/v2/RESULTS.md), `pnpm v2-alpha check` | https://lifeline.prashantthakur.dev/verify |
+| v1.14.0 | 30 Nov 2026 | Five attacks on the mainnet vault, all refused: signed by the mainnet keeper's own rescue-only key, a wrong recipient, an amount over the cap, an already-paid deposit address, a rewritten quote and a replayed one. No USDC moved and the reserve didn't change; the five cost 0.001022 NEAR. Each was rehearsed first on a copy of the vault's mainnet state. [research/mainnet/REFUSALS.md](research/mainnet/REFUSALS.md), `node research/mainnet/refusals.mjs` (live checks only) | https://nearblocks.io/address/vault.lifeline-hq.near |
 
 ## Demo films
 
