@@ -6,6 +6,7 @@
 
 pub mod health;
 pub mod number;
+pub mod read;
 pub mod sizing;
 
 use serde_json::{json, Value};
