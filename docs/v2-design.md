@@ -300,7 +300,7 @@ The loss is 1Click's fee per rescue (about 0.32 USDC) plus margin moved from the
 
 **R5. A geofenced or blocked Hyperliquid (medium, unknown).** Worker operators exclude routes their node can't reach [S-WK L172-182]. If no worker can reach `api.hyperliquid.xyz`, pokes time out and the poker pays the base fee.
 
-**R6. Reproducible `wasm32-wasip2` build (medium, unknown).** OutLayer warns that the WASI toolchain is version-sensitive [S-WT L527-560], and that another toolchain gives other bytes [D-WASI]. We must show two clean builds give the same SHA-256 before the hash goes into an immutable vault.
+**R6. Reproducible `wasm32-wasip2` build (medium; shown on 30 November 2026).** OutLayer warns that the WASI toolchain is version-sensitive [S-WT L527-560], and that another toolchain gives other bytes [D-WASI]. We must show two clean builds give the same SHA-256 before the hash goes into an immutable vault. `programs/health-check/build-reproducible.sh` builds the committed source in `rust:1.100.0-slim-trixie`, pinned by digest, with `--locked` crates, remapped paths and a fresh container each time. Two clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc`, with no machine or container path in them. The hash changes whenever the program's source, lockfile or image changes, so the vault must pin the hash of the exact commit it is deployed with.
 
 **R7. The docs disagree on refunds and limits (low).** Failed runs are "not refunded" [D-PR] versus charged-what-used [D-NI], [S-C L151-154]. The WASI page says 100 billion instructions and 60 s [D-WASI]; the chain says `[500000000000, 180, 300]` [C-4]. Design for the worse case and read live values.
 
@@ -332,7 +332,7 @@ Each step is one file or one function, ends with a check that prints real output
 4. A4. Hyperliquid reads over `wasi:http` (requests 1–3, §2). Check: `wasmtime run -S http` against a real address prints its health, matching `pnpm --filter hyperliquid live <address>`.
 5. A5. 1Click dry, then live quote (requests 4–5), refusing any quote whose recipient, refund account or asset differs. On testnet option (A), sign a stand-in quote instead, a port of `signTestnetQuote`; its test holds the hash equal to the TypeScript one. Check: `cargo test` and one live dry quote.
 6. A6. Assemble the answer JSON, kept under 2048 bytes so the §1.5 deposit covers it. Check: run against three Hyperliquid accounts: healthy, under the trigger, isolated-only (which must give `unknown`).
-7. A7. Reproducible build in a pinned Docker image. Check: two clean builds give the same SHA-256 (R6).
+7. A7. Reproducible build in a pinned Docker image. Check: two clean builds give the same SHA-256 (R6). Done 30 November 2026: `programs/health-check/build-reproducible.sh`, two builds, one hash.
 
 **B. On OutLayer testnet, no vault yet** (testnet NEAR only)
 
