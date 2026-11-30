@@ -21,7 +21,8 @@ fn main() {
     let (amount, recipient, refund_to) = (field("amount"), field("recipient"), field("refund_to"));
     let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
     let ask = Ask { amount: &amount, recipient: &recipient, refund_to: &refund_to, origin_asset: NEAR_USDC, dry: true, now_ms };
-    let out = match get_quote(&mut lifeline_health_check::http::HttpInfo, &ask) {
+    let one_click = lifeline_health_check::signed::public_key(lifeline_health_check::signed::ONE_CLICK_QUOTE_SIGNER).expect("1Click's key");
+    let out = match get_quote(&mut lifeline_health_check::http::HttpInfo, &ask, &one_click) {
         Ok(q) => serde_json::json!({
             "quote_id": q.quote_id, "quoted_at": q.quoted_at, "amount_in": q.amount_in,
             "amount_out": q.amount_out, "min_amount_out": q.min_amount_out, "withdraw_fee": q.withdraw_fee,

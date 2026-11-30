@@ -4,11 +4,12 @@
 //! before any field of the answer is read. The recipient, the refund account and both
 //! assets are named in the refusal, since those are where money would go.
 //!
-//! 1Click's own signature over the quote isn't checked here: the vault checks it on chain
-//! before any money moves (contracts/vault/src/quote.rs), and the signed text the vault
-//! needs is built in a later step.
+//! 1Click's signature is checked first, as `parseQuote` checks it, so no field of a quote
+//! someone changed is ever read. The vault checks the same signature again on chain.
 
+use crate::signed::verified;
 use crate::stand_in::{DESTINATION_ASSET, SLIPPAGE_BPS};
+use ed25519_dalek::VerifyingKey;
 use serde_json::{json, Value};
 
 /// 1Click's quote endpoint, fixed, never taken from the input.
@@ -66,14 +67,25 @@ pub struct Quote {
     /// 1Click's flat fee, in 8-decimal Hyperliquid USDC: what the rescue size adds.
     pub withdraw_fee: String,
     pub quoted_at: String,
+    /// On a live quote: the text 1Click signed and its signature, for the vault.
+    pub signed: Option<Signed>,
+}
+
+/// The text 1Click signed, as the vault's `rescue` takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signed {
+    pub text: String,
+    pub signature: String,
 }
 
 /// The fields whose change would send money somewhere else, checked by name first.
 const WHERE_MONEY_GOES: [(&str, &str); 4] =
     [("recipient", "recipient"), ("refundTo", "refund account"), ("originAsset", "origin asset"), ("destinationAsset", "destination asset")];
 
-/// Refuses a quote that doesn't answer exactly what was asked, then reads it.
-pub fn check(raw: &Value, sent: &Value) -> Result<Quote, String> {
+/// Refuses a quote `signer` didn't sign or that doesn't answer exactly what was asked,
+/// then reads it.
+pub fn check(raw: &Value, sent: &Value, signer: &VerifyingKey) -> Result<Quote, String> {
+    let (signed_text, signature) = verified(raw, signer).ok_or("the quote's signature is invalid")?;
     let echoed = raw.get("quoteRequest").and_then(Value::as_object).ok_or("the quote has no quoteRequest")?;
     let sent = sent.as_object().ok_or("the request isn't an object")?;
     for (field, name) in WHERE_MONEY_GOES {
@@ -105,12 +117,13 @@ pub fn check(raw: &Value, sent: &Value) -> Result<Quote, String> {
         amount_out: field("amountOut")?,
         min_amount_out: field("minAmountOut")?,
         withdraw_fee: field("withdrawFee")?,
+        signed: if dry { None } else { Some(Signed { text: signed_text, signature }) },
     })
 }
 
-/// Asks 1Click and checks the answer.
-pub fn get_quote(quoter: &mut dyn Quoter, ask: &Ask) -> Result<Quote, String> {
+/// Asks 1Click and checks the answer against `signer`, 1Click's key.
+pub fn get_quote(quoter: &mut dyn Quoter, ask: &Ask, signer: &VerifyingKey) -> Result<Quote, String> {
     let sent = request(ask);
     let raw = quoter.quote(&sent)?;
-    check(&raw, &sent)
+    check(&raw, &sent, signer)
 }
