@@ -59,3 +59,5 @@ jobs:
       - run: cargo test --offline --locked
       - run: cargo clippy --offline --locked --all-targets -- -D warnings
       - run: cargo clippy --offline --locked --target wasm32-wasip2 --bins -- -D warnings
+      # The deployable build, in its pinned image, and its WASI imports held to what OutLayer's workers provide.
+      - run: ./build-reproducible.sh "$RUNNER_TEMP/health-check.wasm"
