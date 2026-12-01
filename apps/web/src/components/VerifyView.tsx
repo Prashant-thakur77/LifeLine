@@ -25,6 +25,10 @@ import {
   DEPLOYMENTS,
   KEYLESS_RESCUE,
   KEYLESS_VAULT,
+  MAINNET_REFUSALS,
+  REFUSAL_LAB,
+  judgeMainnetRefusals,
+  refusalCode,
   calls,
   curlFor,
   judgeKeeperKeys,
@@ -306,6 +310,23 @@ function KeylessRescueCheck({ run, onReport }: { run: number; onReport: Report }
   );
 }
 
+/** The five attacks on the mainnet vault (REFUSALS.md), checked live from an archival node. */
+function MainnetRefusalsCheck({ run, onReport }: { run: number; onReport: Report }) {
+  const rpcUrl = DEPLOYMENTS.find((x) => x.network === "mainnet")!.archivalRpcUrl;
+  const requests = MAINNET_REFUSALS.map((r) => calls.tx(r.txHash, REFUSAL_LAB.keeper));
+  const outcome = useCheck(async () => judgeMainnetRefusals(await Promise.all(requests.map((call) => rpc<TxStatus>(rpcUrl, call)))), run);
+  useEffect(() => onReport("mainnet-refusals", reported(outcome)));
+  return (
+    <CheckCard
+      claim="Five attacks with the keeper's own key, all refused"
+      outcome={outcome}
+      rpcUrl={rpcUrl}
+      requests={requests}
+      links={MAINNET_REFUSALS.map((r, i) => ({ label: `${i + 1}. ${r.label}: ${refusalCode(r.panic)}`, href: nearblocksTx(r.txHash, "mainnet") }))}
+    />
+  );
+}
+
 /** The keeper's log, relinked here from the last link this browser saw. */
 function ReceiptsCheck({ run, onReport }: { run: number; onReport: Report }) {
   const base = config.simKeeperApiUrl;
@@ -554,7 +575,7 @@ export function VerifyView() {
     setStates((current) => (current[key] === state ? current : { ...current, [key]: state }));
   }, []);
   const values = Object.values(states);
-  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 5;
+  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 6;
   const counted = expected - values.filter((v) => v === "nothing to check").length;
   const count = (v: Reported) => values.filter((s) => s === v).length;
   const pending = expected - values.length + count("checking");
@@ -600,11 +621,24 @@ export function VerifyView() {
             <h2 id={`chain-${d.network}`} className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
               The vault and keeper, on NEAR {d.network}
             </h2>
-            <span className="text-[13px] text-muted">{d.network === "mainnet" ? "Live since 14 November 2026, with its first rescue done." : "The attack lab runs here."}</span>
+            <span className="text-[13px] text-muted">{d.network === "mainnet" ? "Live since 14 November 2026, with its first rescue done and five attacks refused." : "The attack lab runs here."}</span>
           </div>
           <DeploymentChecks d={d} run={run} onReport={onReport} />
         </section>
       ))}
+
+      <section className="mb-14" aria-labelledby="refusal-lab-title">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="refusal-lab-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
+            Mainnet refusal lab
+          </h2>
+          <span className="text-[13px] text-muted">30 November 2026: five attacks with the keeper&apos;s own key, all refused, no USDC moved.</span>
+        </div>
+        <p className="mb-5 max-w-3xl text-[14.5px] leading-relaxed text-body">
+          A stolen keeper key could send each of these rescue calls: a wrong recipient, an amount over the cap, an already-paid deposit address, a rewritten quote and a replayed one. The vault refused all five on chain, and this card checks each transaction live from an archival node.
+        </p>
+        <MainnetRefusalsCheck run={run} onReport={onReport} />
+      </section>
 
       <section className="mb-14" aria-labelledby="keyless-title">
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
