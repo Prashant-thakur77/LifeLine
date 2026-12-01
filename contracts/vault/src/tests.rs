@@ -896,3 +896,59 @@ fn reads_1click_timestamps() {
     }
     assert_eq!(iso(1_793_952_868_581), "2026-11-06T08:14:28.581Z");
 }
+
+// ---- check_rescue on its own (C1): it judges, changes nothing and never panics ----
+
+fn request(now: u64, amount: u128, recipient: &str, quote_id: &str) -> RescueRequest {
+    let deposit = deposit_for(quote_id);
+    let quote = quote_json(now, USDC, amount, recipient, &deposit).to_string();
+    let signature = sign(&quote);
+    RescueRequest {
+        user: acc(ALICE),
+        token: acc(USDC),
+        amount: U128(amount),
+        deposit_address: acc(&deposit),
+        recipient: recipient.into(),
+        quote_id: quote_id.into(),
+        quote,
+        signature,
+    }
+}
+
+#[test]
+fn check_rescue_approves_without_changing_anything() {
+    let vault = vault_with(10 * USDC_1);
+    as_(KEEPER, ZERO, START + MINUTE_NS);
+    let approved = vault.check_rescue(&request(START + MINUTE_NS, 3 * USDC_1, HL, "c1-ok"), Some(&acc(KEEPER)));
+    assert!(approved.is_ok());
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+    assert_eq!(vault.get_rescue_count(acc(ALICE)), 0);
+}
+
+#[test]
+fn check_rescue_returns_the_refusal_rescue_would_panic_with() {
+    let vault = vault_with(10 * USDC_1);
+    as_(KEEPER, ZERO, START + MINUTE_NS);
+    let now = START + MINUTE_NS;
+    let refused = |r: RescueRequest, caller: Option<&str>| vault.check_rescue(&r, caller.map(acc).as_ref()).err();
+    assert_eq!(refused(request(now, 3 * USDC_1, OTHER_HL, "c1-a"), Some(KEEPER)).as_deref(), Some("RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address"));
+    assert_eq!(refused(request(now, 26 * USDC_1, HL, "c1-b"), Some(KEEPER)).as_deref(), Some("OVER_PER_RESCUE: over this user's limit per rescue"));
+    assert_eq!(refused(request(now, 3 * USDC_1, HL, "c1-c"), Some(ATTACKER)).as_deref(), Some("NOT_KEEPER: only the keeper this user chose can rescue"));
+    assert_eq!(refused(request(now, 11 * USDC_1, HL, "c1-d"), Some(KEEPER)).as_deref(), Some("INSUFFICIENT_RESERVE: the reserve holds less than that"));
+    let mut forged = request(now, 3 * USDC_1, HL, "c1-e");
+    forged.signature = sign("something else");
+    assert_eq!(refused(forged, Some(KEEPER)).as_deref(), Some("BAD_QUOTE: 1Click didn't sign this quote"));
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+}
+
+#[test]
+fn check_rescue_without_a_caller_judges_everything_but_the_keeper() {
+    let vault = vault_with(10 * USDC_1);
+    as_(ATTACKER, ZERO, START + MINUTE_NS);
+    let now = START + MINUTE_NS;
+    assert!(vault.check_rescue(&request(now, 3 * USDC_1, HL, "c1-f"), None).is_ok());
+    assert_eq!(
+        vault.check_rescue(&request(now, 3 * USDC_1, OTHER_HL, "c1-g"), None).err().as_deref(),
+        Some("RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address")
+    );
+}
