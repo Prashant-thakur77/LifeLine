@@ -75,6 +75,10 @@ pub struct PolicyInput {
     pub max_per_rescue: U128,
     pub max_per_day: U128,
     pub cooldown_sec: u32,
+    /// v2-beta: may anyone start a health check that can end in a rescue (`poke`)?
+    /// Optional, and missing means no: nobody is moved to permissionless rescue silently.
+    #[serde(default)]
+    pub allow_poke: Option<bool>,
 }
 
 #[near(serializers = [json])]
@@ -89,6 +93,7 @@ pub struct PolicyView {
     pub max_per_day: U128,
     pub cooldown_sec: u32,
     pub paused: bool,
+    pub allow_poke: bool,
 }
 
 #[near(serializers = [json])]
@@ -211,6 +216,7 @@ impl Vault {
     #[payable]
     pub fn set_policy(&mut self, policy: PolicyInput) {
         let user = env::predecessor_account_id();
+        let allow_poke = policy.allow_poke.unwrap_or(false);
         let stored = validate(policy);
         let attached = env::attached_deposit();
         let registered = self.accounts.contains_key(&user);
@@ -235,6 +241,8 @@ impl Vault {
                 self.users.push(user.clone());
             }
         }
+
+        set_allow_poke(&user, allow_poke);
 
         let excess = attached.saturating_sub(needed);
         if !excess.is_zero() {
@@ -360,6 +368,7 @@ impl Vault {
                 max_per_day: U128(p.max_per_day),
                 cooldown_sec: p.cooldown_sec,
                 paused: account.paused,
+                allow_poke: allows_poke(&user),
             }
         })
     }
@@ -600,6 +609,24 @@ pub(crate) struct Approved {
     count: u32,
     balance: u128,
     now: u64,
+}
+
+/// The opt-in lives under its own key per user, outside the stored policy, so a v1 vault's
+/// state still loads. Present means yes.
+fn allow_poke_key(user: &AccountId) -> Vec<u8> {
+    [b"allow_poke:".as_slice(), user.as_bytes()].concat()
+}
+
+pub(crate) fn allows_poke(user: &AccountId) -> bool {
+    env::storage_has_key(&allow_poke_key(user))
+}
+
+fn set_allow_poke(user: &AccountId, allow: bool) {
+    if allow {
+        env::storage_write(&allow_poke_key(user), &[1]);
+    } else {
+        env::storage_remove(&allow_poke_key(user));
+    }
 }
 
 fn validate(policy: PolicyInput) -> StoredPolicy {

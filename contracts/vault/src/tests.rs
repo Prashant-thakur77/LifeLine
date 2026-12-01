@@ -148,6 +148,7 @@ fn policy() -> PolicyInput {
         max_per_rescue: U128(25 * USDC_1),
         max_per_day: U128(50 * USDC_1),
         cooldown_sec: 120,
+        allow_poke: None,
     }
 }
 
@@ -997,4 +998,39 @@ fn a_bad_setup_is_refused_at_init() {
     let why = refusal(|| drop(Vault::new_with_program(vec![acc(USDC)], test_signer_key(), bad)));
     let why = why.unwrap_or_default();
     assert!(why.contains("BAD_SETUP: hl_api must be"), "{why}");
+}
+
+// ---- C7: allow_poke, optional and off unless asked for ----
+
+#[test]
+fn allow_poke_is_off_unless_the_policy_asks_for_it() {
+    let mut vault = vault_with(0);
+    assert!(!vault.get_policy(acc(ALICE)).unwrap().allow_poke);
+    as_(ALICE, NearToken::from_yoctonear(1), START);
+    vault.set_policy(PolicyInput { allow_poke: Some(true), ..policy() });
+    assert!(vault.get_policy(acc(ALICE)).unwrap().allow_poke);
+    // A policy that leaves it out turns it off again: what the user signs is the whole policy.
+    as_(ALICE, NearToken::from_yoctonear(1), START);
+    vault.set_policy(policy());
+    assert!(!vault.get_policy(acc(ALICE)).unwrap().allow_poke);
+}
+
+#[test]
+fn allow_poke_is_per_user_and_parses_from_json() {
+    let mut vault = vault_with(0);
+    as_(ATTACKER, REGISTRATION_DEPOSIT, START);
+    let from_json: PolicyInput = near_sdk::serde_json::from_value(json!({
+        "hl_address": OTHER_HL, "keeper": KEEPER, "warn": 1.8, "trigger": 1.5, "target": 2.0,
+        "max_per_rescue": "25000000", "max_per_day": "50000000", "cooldown_sec": 120, "allow_poke": true
+    }))
+    .unwrap();
+    vault.set_policy(from_json);
+    assert!(vault.get_policy(acc(ATTACKER)).unwrap().allow_poke);
+    assert!(!vault.get_policy(acc(ALICE)).unwrap().allow_poke);
+    let without: PolicyInput = near_sdk::serde_json::from_value(json!({
+        "hl_address": HL, "keeper": KEEPER, "warn": 1.8, "trigger": 1.5, "target": 2.0,
+        "max_per_rescue": "25000000", "max_per_day": "50000000", "cooldown_sec": 120
+    }))
+    .unwrap();
+    assert_eq!(without.allow_poke, None);
 }
