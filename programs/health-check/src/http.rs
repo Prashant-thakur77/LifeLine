@@ -6,7 +6,7 @@
 //! server gave and might give differently (5xx, 408, 429) is retried, as info.ts does.
 
 use crate::oneclick::{Quoter, QUOTE_URL};
-use crate::read::{should_retry, Info, INFO_URL};
+use crate::read::{should_retry, Info};
 use serde_json::Value;
 use std::time::Duration;
 use wasi_http_client::Client;
@@ -52,8 +52,9 @@ pub fn post_json(url: &str, body: &Value) -> Result<Value, String> {
 pub struct HttpInfo;
 
 impl Info for HttpInfo {
-    fn post(&mut self, body: &Value) -> Result<Value, String> {
-        post_json(INFO_URL, body)
+    /// `url` is always an `info_url`: one of the two Hyperliquid bases, never the poker's.
+    fn post(&mut self, url: &str, body: &Value) -> Result<Value, String> {
+        post_json(url, body)
     }
 }
 
