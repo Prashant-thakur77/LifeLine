@@ -1,0 +1,25 @@
+# Stands in for OutLayer in the vault's sandbox tests: request_execution answers at once with
+# whatever the test set, or refuses, the way OutLayer does at its door.
+[package]
+name = "mock-outlayer"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = "5.30.1"
+near-contract-standards = "5.30.1"
+
+[profile.release]
+codegen-units = 1
+opt-level = "z"
+lto = true
+debug = false
+panic = "abort"
+overflow-checks = true
+
+[workspace]
