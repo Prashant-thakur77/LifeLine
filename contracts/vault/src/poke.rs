@@ -6,7 +6,8 @@ use crate::program::{PokeSetup, SecretsRef};
 use crate::{allows_poke, emit, quote, Vault, VaultExt, SEC_NS};
 use near_sdk::json_types::U128;
 use near_sdk::serde_json::{json, Value};
-use near_sdk::{env, near, AccountId, Gas, GasWeight, NearToken, Promise};
+use near_sdk::{env, near, AccountId, Gas, GasWeight, NearToken, Promise, PromiseOrValue};
+use crate::RescueRequest;
 
 /// The smallest rescue 1Click will quote on this route: 2 USDC.
 pub const MIN_RESCUE: u128 = 2_000_000;
@@ -171,29 +172,154 @@ impl Vault {
             .then(Self::ext(env::current_account_id()).with_static_gas(GAS_ON_HEALTH_RESULT).on_health_result(user, nonce))
     }
 
-    /// Settles a poke. In this version it never rescues: it clears the pending poke and
-    /// refunds what the vault held, plus the whole forwarded deposit if OutLayer refused the
-    /// request (then NEAR returns it to the vault). Reading the answer and running the v1
-    /// rescue rules is C4.
+    /// Settles a poke (design §3.5). It never panics after clearing the pending poke, so the
+    /// poker's money is always settled. A `"rescue"` answer moves money only if the vault's own
+    /// reading of the answer agrees (right user and address, fresh, health it recomputes
+    /// strictly below the trigger) and every v1 rescue rule passes, `check_rescue` unchanged.
     #[private]
-    pub fn on_health_result(&mut self, user: AccountId, nonce: u64) -> bool {
+    pub fn on_health_result(&mut self, user: AccountId, nonce: u64) -> PromiseOrValue<bool> {
         let mut state = load_state(&user);
         let Some(pending) = state.pending.clone().filter(|p| p.nonce == nonce) else {
             emit("poke_unknown", json!({ "user": user, "nonce": nonce.to_string() }));
-            return false;
+            return PromiseOrValue::Value(false);
         };
         state.pending = None;
         save_state(&user, &state);
-        let refused = env::promise_results_count() != 1 || matches!(env::promise_result_checked(0, 0), Err(near_sdk::PromiseError::Failed));
-        let refund = pending.held + if refused { pending.forwarded } else { 0 };
-        Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(refund)).detach();
-        let event = if refused { "poke_refused_by_outlayer" } else { "poke_settled" };
-        emit(event, json!({ "user": user, "nonce": nonce.to_string(), "caller": pending.caller, "refunded": U128(refund) }));
-        false
+        let settle = |refund: u128, event: &str, extra: Value| {
+            Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(refund)).detach();
+            let mut data = json!({ "user": user, "nonce": nonce.to_string(), "caller": pending.caller, "refunded": U128(refund) });
+            if let (Some(data), Some(extra)) = (data.as_object_mut(), extra.as_object()) {
+                data.extend(extra.clone());
+            }
+            emit(event, data);
+            PromiseOrValue::Value(false)
+        };
+
+        let bytes = match env::promise_results_count() {
+            1 => env::promise_result_checked(0, MAX_ANSWER_BYTES),
+            _ => Err(near_sdk::PromiseError::Failed),
+        };
+        let bytes = match bytes {
+            Err(near_sdk::PromiseError::Failed) => return settle(pending.held + pending.forwarded, "poke_refused_by_outlayer", json!({})),
+            Err(_) => return settle(pending.held, "poke_answer_rejected", json!({ "reason": "ANSWER_TOO_LONG" })),
+            Ok(bytes) => bytes,
+        };
+        // A failed or empty run is unknown, never safe, and moves nothing.
+        let answer: Value = near_sdk::serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if answer.is_null() {
+            return settle(pending.held, "poke_failed", json!({}));
+        }
+        let Some(policy) = self.accounts.get(&user).map(|a| a.policy.clone()) else {
+            return settle(pending.held, "poke_answer_rejected", json!({ "reason": "NO_POLICY" }));
+        };
+        let reading = match read_answer(&answer, &user, &policy.hl_address, env::block_timestamp_ms()) {
+            Ok(reading) => reading,
+            Err(reason) => return settle(pending.held, "poke_answer_rejected", json!({ "reason": reason })),
+        };
+        if reading.decision != "rescue" {
+            return settle(pending.held, "health_checked", json!({ "health": reading.health_text(), "observed_at_ms": reading.observed_at_ms.to_string(), "decision": reading.decision }));
+        }
+        // The vault's own health, never the answer's `health` field.
+        if !reading.health.is_some_and(|h| h < policy.trigger) {
+            return settle(pending.held, "poke_answer_rejected", json!({ "reason": "NOT_BELOW_TRIGGER", "health": reading.health_text() }));
+        }
+        let request = match rescue_request(&answer, &user) {
+            Ok(request) => request,
+            Err(reason) => return settle(pending.held, "poke_answer_rejected", json!({ "reason": reason })),
+        };
+        match self.check_rescue(&request, None) {
+            Err(refusal) => {
+                let code = refusal.split(':').next().unwrap_or_default().to_string();
+                settle(pending.held, "poke_rescue_refused", json!({ "code": code, "refusal": refusal }))
+            }
+            Ok(approved) => {
+                // The rescue pays the deposit address's token storage from what the poke held.
+                let held_back = pending.held.saturating_sub(crate::TOKEN_STORAGE_DEPOSIT.as_yoctonear());
+                if held_back > 0 {
+                    Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(held_back)).detach();
+                }
+                PromiseOrValue::Promise(self.send_rescue(request, approved, Some(&pending.caller)))
+            }
+        }
     }
 
     /// The user's pending poke, if any: who sent it and in which block.
     pub fn get_pending_poke(&self, user: AccountId) -> Option<near_sdk::serde_json::Value> {
         load_state(&user).pending.map(|p| json!({ "caller": p.caller, "nonce": p.nonce.to_string(), "at_block": p.at_block.to_string() }))
     }
+}
+
+/// The largest answer the callback reads. The program keeps its answers under 2048 bytes.
+pub const MAX_ANSWER_BYTES: usize = 4096;
+/// How old a reading may be when its answer arrives.
+pub const MAX_READING_AGE_MS: u64 = 60_000;
+
+/// What the vault itself reads from an answer.
+#[derive(Debug, PartialEq)]
+pub struct Reading {
+    pub decision: String,
+    pub observed_at_ms: u64,
+    /// `account_value / maintenance_margin`, computed here. `None` when either won't parse or
+    /// the margin is 0 or less: unknown, which never rescues.
+    pub health: Option<f64>,
+}
+
+impl Reading {
+    fn health_text(&self) -> String {
+        self.health.map_or_else(|| "unknown".to_string(), |h| h.to_string())
+    }
+}
+
+fn decimal(answer: &Value, field: &str) -> Option<f64> {
+    let text = answer.get(field)?.as_str()?;
+    let ok = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'-') && text.bytes().filter(|b| *b == b'.').count() <= 1;
+    ok.then(|| text.parse::<f64>().ok()).flatten().filter(|v| v.is_finite())
+}
+
+/// Checks the answer belongs to this poke and is fresh, and recomputes its health.
+pub fn read_answer(answer: &Value, user: &AccountId, hl_address: &str, now_ms: u64) -> Result<Reading, &'static str> {
+    if answer.get("v").and_then(Value::as_u64) != Some(1) {
+        return Err("BAD_VERSION");
+    }
+    if answer.get("user").and_then(Value::as_str) != Some(user.as_str()) {
+        return Err("WRONG_USER");
+    }
+    let decision = answer.get("decision").and_then(Value::as_str).unwrap_or_default().to_string();
+    if !["rescue", "none", "unknown"].contains(&decision.as_str()) {
+        return Err("BAD_DECISION");
+    }
+    if decision == "unknown" {
+        // An unknown answer may carry no reading at all; it moves nothing either way.
+        return Ok(Reading { decision, observed_at_ms: 0, health: None });
+    }
+    if answer.get("hl_address").and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() != Some(hl_address) {
+        return Err("WRONG_ADDRESS");
+    }
+    let observed_at_ms = answer.get("observed_at_ms").and_then(Value::as_u64).ok_or("NO_READING_TIME")?;
+    if now_ms.abs_diff(observed_at_ms) > MAX_READING_AGE_MS {
+        return Err("STALE_READING");
+    }
+    let health = match (decimal(answer, "account_value"), decimal(answer, "maintenance_margin")) {
+        (Some(value), Some(margin)) if margin > 0.0 => Some(value / margin),
+        _ => None,
+    };
+    Ok(Reading { decision, observed_at_ms, health })
+}
+
+/// The `rescue` object as `rescue`'s arguments. The user is the poke's, never the answer's.
+pub(crate) fn rescue_request(answer: &Value, user: &AccountId) -> Result<RescueRequest, &'static str> {
+    let r = answer.get("rescue").ok_or("NO_RESCUE")?;
+    let text = |field: &str| r.get(field).and_then(Value::as_str).map(str::to_string).ok_or("BAD_RESCUE");
+    let account = |field: &str| text(field)?.parse::<AccountId>().map_err(|_| "BAD_RESCUE");
+    let amount = text("amount")?.parse::<u128>().map_err(|_| "BAD_RESCUE")?;
+    Ok(RescueRequest {
+        user: user.clone(),
+        token: account("token")?,
+        amount: U128(amount),
+        deposit_address: account("deposit_address")?,
+        recipient: text("recipient")?,
+        quote_id: text("quote_id")?,
+        quote: text("quote")?,
+        signature: text("signature")?,
+    })
 }

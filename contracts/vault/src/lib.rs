@@ -318,7 +318,7 @@ impl Vault {
         require!(env::prepaid_gas() >= MIN_RESCUE_GAS, "attach at least 60 Tgas, so a failed transfer can be refunded");
         let request = RescueRequest { user, token, amount, deposit_address, recipient, quote_id, quote, signature };
         match self.check_rescue(&request, Some(&env::predecessor_account_id())) {
-            Ok(approved) => self.send_rescue(request, approved),
+            Ok(approved) => self.send_rescue(request, approved, None),
             Err(refusal) => env::panic_str(&refusal),
         }
     }
@@ -505,7 +505,8 @@ impl Vault {
 
     /// Records an approved rescue and sends it. Every change happens before the transfer is
     /// sent; `on_rescue_transfer` undoes them if it fails.
-    pub(crate) fn send_rescue(&mut self, r: RescueRequest, ok: Approved) -> Promise {
+    /// `poker` is who poked, for a rescue a poke started; the event then says so.
+    pub(crate) fn send_rescue(&mut self, r: RescueRequest, ok: Approved, poker: Option<&AccountId>) -> Promise {
         let RescueRequest { user, token, amount, deposit_address, quote_id, quote, .. } = r;
         let Approved { hl_address, count, balance, now } = ok;
         self.reserves.insert((user.clone(), token.clone()), balance - amount.0);
@@ -525,19 +526,21 @@ impl Vault {
             account.rescue_count = count + 1;
         }
         self.used_deposits.insert(deposit_address.clone());
-        emit(
-            "rescue",
-            json!({
-                "user": user,
-                "token": token,
-                "amount": amount,
-                "recipient": hl_address,
-                "quote_id": quote_id,
-                "deposit_address": deposit_address,
-                // quote_id is only the keeper's label; this hash ties the rescue to what 1Click signed.
-                "quote_hash": quote::signed_message(&quote),
-            }),
-        );
+        let mut event = json!({
+            "user": user,
+            "token": token,
+            "amount": amount,
+            "recipient": hl_address,
+            "quote_id": quote_id,
+            "deposit_address": deposit_address,
+            // quote_id is only the keeper's label; this hash ties the rescue to what 1Click signed.
+            "quote_hash": quote::signed_message(&quote),
+        });
+        if let (Some(poker), Some(fields)) = (poker, event.as_object_mut()) {
+            fields.insert("via".into(), json!("poke"));
+            fields.insert("caller".into(), json!(poker));
+        }
+        emit("rescue", event);
 
         // A 1Click deposit address is a fresh account the token doesn't know yet, and a
         // transfer to an unregistered account fails. Registering an account that already
