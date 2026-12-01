@@ -61,6 +61,22 @@ The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test 
 | #63 | A6 and A7 | merged 30 Nov |
 | #64 | This handover | merged 30 Nov |
 
+### The vault and the TypeScript: C1–C7, D1–D2
+
+| Step | What | State |
+| --- | --- | --- |
+| C1 | `rescue` split into `check_rescue` (returns the refusal, never panics) and `send_rescue`; every existing test passed unedited | merged, #69 |
+| C2 | `new_with_program(tokens, quote_signer, setup)` and `get_program`: OutLayer account, the program pin (hash, target, 1 to 3 mirrors), limits, `hl_api`, testnet `secrets_ref`, `poke_min_deposit`, all checked at init and stored under their own key, so the v1 state layout is unchanged | merged, #70 |
+| C7 | `allow_poke` in `PolicyInput`, optional and off unless asked for, stored per user under its own key | merged, #72 |
+| C3 | `poke(user, mirror)`: every pre-check a refusal code; the input built from chain state only; `request_execution` with all the unreserved gas and the poker as payer. An independent review found four problems, all fixed before merging: the deposit is capped at 4× the minimum, the callback no longer takes half the spare gas, a stale poke's late callback still settles it, and a refusal at OutLayer's door frees the user's 30 s | merged, #73 |
+| C4 | `on_health_result`: never panics after clearing the pending poke; checks the answer's user, address and freshness, recomputes health itself, then runs `check_rescue`; `rescue` gains `via: "poke"` | **PR #75, waiting for Soham's "approved"** |
+| C5 | A mock OutLayer and sandbox tests of a whole poke: USDC at the deposit address, the vault keeps none of the poker's NEAR, the callback burns about 4 Tgas of its 80 | **PR #76, waiting for Soham's "approved"** |
+| C6 | Sandbox: paying someone else, a redirected genuine quote, a quote from another key, an answer for another user and a reused deposit address, each refused with nothing moved | **PR #77, waiting for Soham's "approved"** |
+| D1 | `pnpm v2-beta check`, `init-args` and `poke` | merged, #78 |
+| D2 | /verify: the program's bytes hashed in the browser (proven), the attested run (trusted, with the `outlayer-verify` command), OutLayer's keys live (R1), and the vault's pin once it's deployed | merged, #79, live |
+
+E1 to E5 wait for C4 to C6, and E2 (deleting the vault's key) for Soham's "approved".
+
 ## What's next for you
 
 From [§6 of the design](v2-design.md#6-build-plan-in-micro-steps). B, C and D are Prashant's; Soham reviews every PR and approves the gates in the working agreement. Two constants in C come from B6.
