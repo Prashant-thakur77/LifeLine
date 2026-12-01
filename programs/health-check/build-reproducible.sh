@@ -12,9 +12,13 @@
 # Prints the wasm's SHA-256, the hash OutLayer pins the program by.
 set -euo pipefail
 
-# rust:1.100.0-slim-trixie, read from Docker Hub on 30 November 2026 (multi-platform index).
-IMAGE="rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67"
+# rust:1.96.0-slim-trixie, read from Docker Hub on 2 December 2026 (multi-platform index).
+# Not newer: OutLayer's workers run Wasmtime 36, which provides WASI 0.2.6, and Rust 1.100's
+# std imports WASI 0.2.12, which those workers refuse ("Failed to instantiate component").
+# Rust 1.96 imports at most 0.2.6. check-imports.py holds every build to that.
+IMAGE="rust:1.96.0-slim-trixie@sha256:c37af730be4fd8104cbf9aedbd6ab259e51ca2d5437817a0f8680edf66ac6c28"
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 if [ -n "$(git status --porcelain -- programs/health-check)" ]; then
   echo "programs/health-check has uncommitted changes: commit them first, so the build is of a commit" >&2
@@ -33,4 +37,5 @@ git archive --format=tar "HEAD:programs/health-check" |
     base64 -w0 target/wasm32-wasip2/release/health-check.wasm
   ' | base64 -d > "$OUT"
 
+python3 "$HERE/check-imports.py" "$OUT"
 sha256sum "$OUT"
