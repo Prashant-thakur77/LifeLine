@@ -51,6 +51,7 @@ import {
   type VaultConfig,
 } from "../lib/verify";
 import { checkReceipts, loadWitness, saveWitness } from "../lib/receipts";
+import { ATTESTED_RUN, OUTLAYER_ACCOUNTS, OUTLAYER_API, V2_PROGRAM, V2_VAULT, judgeAttestedRun, judgeOutlayerKeys, judgeProgramBytes, judgeVaultProgram, sha256Hex, type AttestationRecord, type ProgramSetup } from "../lib/v2beta";
 import { Stamp, type StampKind } from "./Stamp";
 import { Button, Card, CopyButton, ExternalLink, Notice, PageHeader, Skeleton, cx } from "./ui";
 
@@ -168,7 +169,7 @@ function CheckCard({
           ))}
         </p>
       ) : null}
-      <Asked rpcUrl={rpcUrl} requests={requests} />
+      {requests.length > 0 ? <Asked rpcUrl={rpcUrl} requests={requests} /> : null}
     </Card>
   );
 }
@@ -324,6 +325,77 @@ function MainnetRefusalsCheck({ run, onReport }: { run: number; onReport: Report
       requests={requests}
       links={MAINNET_REFUSALS.map((r, i) => ({ label: `${i + 1}. ${r.label}: ${refusalCode(r.panic)}`, href: nearblocksTx(r.txHash, "mainnet") }))}
     />
+  );
+}
+
+/** v2-beta: the pinned program, its attested run, OutLayer's keys and the vault's pin. */
+function V2BetaChecks({ run, onReport }: { run: number; onReport: Report }) {
+  const rpcUrl = DEPLOYMENTS.find((x) => x.network === "testnet")!.rpcUrl;
+  const bytes = useCheck(async () => {
+    const response = await fetch(V2_PROGRAM.url, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`FastFS answered ${response.status}.`);
+    const body = await response.arrayBuffer();
+    return judgeProgramBytes(await sha256Hex(body), body.byteLength);
+  }, run);
+  const attested = useCheck(async () => {
+    const response = await fetch(`${OUTLAYER_API}/attestations/by-request/${ATTESTED_RUN.requestId}`, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`OutLayer answered ${response.status}.`);
+    return judgeAttestedRun((await response.json()) as AttestationRecord);
+  }, run);
+  const keys = useCheck(async () => {
+    const lists = await Promise.all(OUTLAYER_ACCOUNTS.map((id) => rpc<Keys>(rpcUrl, calls.keys(id))));
+    return judgeOutlayerKeys(Object.fromEntries(OUTLAYER_ACCOUNTS.map((id, i) => [id, lists[i]!.keys])));
+  }, run);
+  const [vault, setVault] = useState<Outcome | "not deployed">({ status: "checking" });
+  useEffect(() => {
+    let live = true;
+    setVault({ status: "checking" });
+    rpc<ViewAnswer>(rpcUrl, calls.view(V2_VAULT, "get_program")).then(
+      (answer) => {
+        const judged = judgeVaultProgram(viewResult<ProgramSetup | null>(answer));
+        if (live) setVault(judged === "not deployed" ? judged : { status: "done", judged });
+      },
+      (error: unknown) => {
+        if (!live) return;
+        const text = `${error instanceof RpcError ? (error.reason ?? "") : ""} ${message(error)}`;
+        setVault(/UNKNOWN_ACCOUNT|does not exist|CodeDoesNotExist|no contract/i.test(text) ? "not deployed" : { status: "error", message: message(error) });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [run, rpcUrl]);
+  useEffect(() => {
+    onReport("v2:bytes", reported(bytes));
+    onReport("v2:attested", reported(attested));
+    onReport("v2:keys", reported(keys));
+    onReport("v2:vault", vault === "not deployed" ? "nothing to check" : reported(vault));
+  });
+  return (
+    <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
+      <CheckCard claim="The program is the pinned build" outcome={bytes} rpcUrl={rpcUrl} requests={[]} links={[{ label: "The program on FastFS", href: V2_PROGRAM.url }]} />
+      <CheckCard
+        claim="It ran in an Intel TDX enclave"
+        outcome={attested}
+        rpcUrl={rpcUrl}
+        requests={[]}
+        links={[
+          { label: "OutLayer's record", href: `${OUTLAYER_API}/attestations/by-request/${ATTESTED_RUN.requestId}` },
+          { label: "The run's transaction", href: nearblocksTx(ATTESTED_RUN.txHash, "testnet") },
+        ]}
+      />
+      <CheckCard claim="Who could still change OutLayer" outcome={keys} rpcUrl={rpcUrl} requests={OUTLAYER_ACCOUNTS.map((id) => calls.keys(id))} />
+      {vault === "not deployed" ? (
+        <Card className="p-5 sm:p-6">
+          <h3 className="text-[18px] font-bold leading-snug text-ink">The vault pins this program</h3>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-body">
+            {V2_VAULT} isn&apos;t deployed yet. Once it is, this card reads its <code className="font-readout text-[12.5px]">get_program</code> and checks it names this build.
+          </p>
+        </Card>
+      ) : (
+        <CheckCard claim="The vault pins this program" outcome={vault} rpcUrl={rpcUrl} requests={[calls.view(V2_VAULT, "get_program")]} links={[{ label: V2_VAULT, href: nearblocksAccount(V2_VAULT, "testnet") }]} />
+      )}
+    </div>
   );
 }
 
@@ -575,7 +647,7 @@ export function VerifyView() {
     setStates((current) => (current[key] === state ? current : { ...current, [key]: state }));
   }, []);
   const values = Object.values(states);
-  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 6;
+  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 10;
   const counted = expected - values.filter((v) => v === "nothing to check").length;
   const count = (v: Reported) => values.filter((s) => s === v).length;
   const pending = expected - values.length + count("checking");
@@ -650,6 +722,16 @@ export function VerifyView() {
         <KeylessCheck run={run} onReport={onReport} />
         <p className="mb-5 mt-8 text-[13px] text-muted">Added on 28 November 2026: a second keyless vault, with a keeper that can call rescue on it, and the first rescue a keyless vault has paid.</p>
         <KeylessRescueCheck run={run} onReport={onReport} />
+      </section>
+
+      <section className="mb-14" aria-labelledby="v2beta-title">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="v2beta-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
+            v2-beta: a program in a TEE decides, on NEAR testnet
+          </h2>
+          <span className="text-[13px] text-muted">In progress. Anyone will be able to start a rescue check; a pinned program run through OutLayer decides; the vault checks its answer.</span>
+        </div>
+        <V2BetaChecks run={run} onReport={onReport} />
       </section>
 
       <section className="mb-14" aria-labelledby="log-title">
