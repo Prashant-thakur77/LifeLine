@@ -375,6 +375,86 @@ export function judgeVaultConfig(config: VaultConfig, deployment: Deployment): J
   };
 }
 
+/**
+ * The five attacks on the mainnet vault (research/mainnet/REFUSALS.md), all refused on chain
+ * on 30 November 2026 by the keeper's own rescue-only key. Each is checked live from an archival node.
+ */
+export type MainnetRefusal = { id: string; label: string; txHash: string; panic: string; pointedAt: string };
+export const REFUSAL_LAB = {
+  vault: "vault.lifeline-hq.near",
+  keeper: "keeper.lifeline-hq.near",
+  user: "3d6e0c641a8a2504385f51080f0ee3ac0918a487182d37c11246a1ab460cdc6a",
+  /** As read back after the five (REFUSALS.md, refusals.json). */
+  reserveUsdc: "1.148452",
+  rescueCount: 1,
+  costNear: "0.001022",
+} as const;
+
+export const MAINNET_REFUSALS: MainnetRefusal[] = [
+  {
+    id: "wrong-recipient",
+    label: "Wrong recipient",
+    txHash: "AAZ76h94ZNpa6Gd821Fi1kjSxMNqDCdERoaWwCUGTm7b",
+    panic: "RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address",
+    pointedAt: "lifeline-hq.near",
+  },
+  {
+    id: "over-cap",
+    label: "Over the cap",
+    txHash: "G3paJSYoKkyGQ4F7ie3GTm1N9e8HpAjyDr2CcRMFi3bK",
+    panic: "OVER_PER_RESCUE: over this user's limit per rescue",
+    pointedAt: "lifeline-hq.near",
+  },
+  {
+    id: "reused-deposit",
+    label: "Reused deposit address",
+    txHash: "GCPNnARwEsoUDEL18Kzy5kgYqPWSXnv2SYb5PQhecHcZ",
+    panic: "DEPOSIT_REUSED: this deposit address was already paid",
+    pointedAt: "32995b6c1e8ff90b5aa1ce9ff54a0fc752bcb8426c1352cbae70a7ffa4ee4796",
+  },
+  {
+    id: "edited-quote",
+    label: "Rewritten quote",
+    txHash: "F54KuMTTkqJCYxCdk89c9StkhFTYBsZWs6wa9uFg2qpv",
+    panic: "BAD_QUOTE: 1Click didn't sign this quote",
+    pointedAt: "lifeline-hq.near",
+  },
+  {
+    id: "replayed-quote",
+    label: "Replayed quote",
+    txHash: "EjfkdNLZUQNHCQX8AsQ6xVtFz46NV4aaEj3bKohwfGC3",
+    panic: "BAD_QUOTE: its deposit address isn't the one this rescue pays; it's more than 2 minutes old",
+    pointedAt: "lifeline-hq.near",
+  },
+];
+
+/** The refusal code: the panic's first word, such as `BAD_QUOTE`. */
+export const refusalCode = (panic: string) => panic.split(":")[0]!;
+
+/** Proven only when every one of the five transactions is the vault refusing the keeper with the recorded answer. */
+export function judgeMainnetRefusals(txs: TxStatus[]): Judged {
+  const each = MAINNET_REFUSALS.map((r, i) =>
+    judgeRefusal(txs[i] ?? {}, { keeper: REFUSAL_LAB.keeper, vault: REFUSAL_LAB.vault, panic: r.panic, pointedAt: r.pointedAt, user: REFUSAL_LAB.user, quoteIdPrefix: `refusal-lab-${r.id}` }),
+  );
+  const facts: [string, string][] = MAINNET_REFUSALS.map((r, i) => [
+    `${i + 1}. ${r.label} · ${r.txHash.slice(0, 8)}…`,
+    each[i]!.verdict === "proven" ? `refused: ${refusalCode(r.panic)}` : `not as recorded: ${each[i]!.finding}`,
+  ]);
+  facts.push(
+    ["Reserve after all five", `unchanged at ${REFUSAL_LAB.reserveUsdc} USDC`],
+    ["Rescue count after all five", `still ${REFUSAL_LAB.rescueCount}`],
+    ["Total cost", `${REFUSAL_LAB.costNear} NEAR in gas`],
+  );
+  const bad = each.filter((j) => j.verdict !== "proven").length;
+  if (bad > 0) return { verdict: "failed", finding: `${bad} of the five transactions isn't the vault's recorded refusal.`, facts };
+  return {
+    verdict: "proven",
+    finding:
+      "Each of the five transactions was sent by the mainnet keeper's rescue-only key, a stolen key's only power, and the vault itself refused it with the code shown. No USDC moved. The reserve, rescue count and cost are as read back after the five.",
+    facts,
+  };
+}
+
 const panicOf = (failure: unknown): string | null => {
   if (failure === undefined || failure === null) return null;
   const text = JSON.stringify(failure);

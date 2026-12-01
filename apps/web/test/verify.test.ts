@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REFUSED_RESCUE } from "../src/lib/proof";
 import {
@@ -12,6 +13,9 @@ import {
   judgeVaultCode,
   judgeVaultConfig,
   judgeVaultKeys,
+  judgeMainnetRefusals,
+  MAINNET_REFUSALS,
+  REFUSAL_LAB,
   judgeKeylessVault,
   judgeKeylessRescue,
   KEYLESS_RESCUE,
@@ -349,5 +353,27 @@ describe("the deployments the verify page checks", () => {
     expect(mainnet?.quoteSigner).toEqual({ key: ONE_CLICK_QUOTE_SIGNER, isOneClick: true });
     expect(mainnet?.vaultCodeHash).toBe(VAULT_CODE_HASH);
     expect(DEPLOYMENTS.find((d) => d.network === "testnet")?.refusal).not.toBeNull();
+  });
+});
+
+describe("judgeMainnetRefusals", () => {
+  const txs = JSON.parse(readFileSync(new URL("./fixtures/mainnet-refusals.json", import.meta.url), "utf8")) as TxStatus[];
+  const record = JSON.parse(readFileSync(new URL("../../../research/mainnet/refusals.json", import.meta.url), "utf8")) as { user: string; results: { id: string; tx: string; refusal: string; reserve_after: string; rescue_count_after: number }[] };
+  it("lists the five attacks as research/mainnet/refusals.json records them", () => {
+    expect(MAINNET_REFUSALS.map((r) => [r.id, r.txHash, r.panic])).toEqual(record.results.map((r) => [r.id, r.tx, r.refusal]));
+    expect(REFUSAL_LAB.user).toBe(record.user);
+    expect(record.results.every((r) => r.reserve_after === "1148452" && r.rescue_count_after === REFUSAL_LAB.rescueCount)).toBe(true);
+  });
+  it("proves all five from the transactions mainnet's archival node returned", () => {
+    const judged = judgeMainnetRefusals(txs);
+    expect(judged.verdict).toBe("proven");
+    expect(judged.facts.slice(0, 5).map(([, v]) => v)).toEqual(["refused: RECIPIENT_MISMATCH", "refused: OVER_PER_RESCUE", "refused: DEPOSIT_REUSED", "refused: BAD_QUOTE", "refused: BAD_QUOTE"]);
+    expect(judged.facts).toContainEqual(["Reserve after all five", "unchanged at 1.148452 USDC"]);
+  });
+  it("fails when any one is missing, succeeded or answered differently", () => {
+    expect(judgeMainnetRefusals(txs.slice(0, 4)).verdict).toBe("failed");
+    const succeeded = txs.map((t, i) => (i === 2 ? { ...t, status: { SuccessValue: "" } } : t));
+    expect(judgeMainnetRefusals(succeeded).verdict).toBe("failed");
+    expect(judgeMainnetRefusals([txs[1]!, txs[0]!, ...txs.slice(2)]).verdict).toBe("failed");
   });
 });

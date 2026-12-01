@@ -1,6 +1,6 @@
 # v2-beta status and handover
 
-Written 1 December 2026 for Prashant, who picks up the vault (C), the TypeScript (D) and the verify page. The design is [docs/v2-design.md](v2-design.md); the step names (A1, C3, …) are from its §6. Everything is testnet; **nothing in v2-beta touches mainnet.**
+Written 1 December 2026 for Prashant, who now owns every remaining step: running the program on OutLayer (B), the vault (C), the TypeScript (D) and the verify page. Soham reviews and approves at the gates. The design is [docs/v2-design.md](v2-design.md); the step names (A1, C3, …) are from its §6. Everything is testnet; **nothing in v2-beta touches mainnet.**
 
 ## Working agreement for v2-beta
 
@@ -8,7 +8,7 @@ Agreed by Soham and Prashant on 1 December 2026. It applies to every v2-beta ste
 
 1. **One step per session** (C1, then C2, …), each on its own branch and pull request. Never start the next step unasked.
 2. **End every step with a report:** what changed (the files); the check's real output (test counts, sandbox output); the PR link and its CI status; anything uncertain or different from [docs/v2-design.md](v2-design.md); and the next step proposed.
-3. **C4 (`on_health_result`), C5 (the sandbox poke to rescue) and C6 (forged answers) are security-critical.** Open the PR and report, but **do not merge until Soham replies "approved"**.
+3. **Soham approves at five gates: B2 (the stand-in key secret's accessor and condition), C4 (`on_health_result`), C5 (the sandbox poke to rescue), C6 (forged answers) and E2 (deleting the vault's key, which can't be undone).** Open the PR and report, but **do not merge or act until Soham replies "approved"**.
 4. **Testnet only.** Never send a transaction to mainnet, and never touch `vault.lifeline-hq.near` or `keeper.lifeline-hq.near`.
 5. **The answer JSON is the only interface between `programs/` and `contracts/vault`:** §3.5 of the design and [the contract below](#the-contract-between-the-vault-and-the-program). Change it only through a docs PR both approve.
 6. **Honest claims.** Say it the way it is: "anyone can start a rescue; a pinned program in a TEE via OutLayer decides; OutLayer's operator keys are still a trust point."
@@ -26,7 +26,7 @@ Agreed by Soham and Prashant on 1 December 2026. It applies to every v2-beta ste
 | A5 | 1Click quote request and checks, and the testnet stand-in signer (a port of `signTestnetQuote`, held to the TypeScript's exact bytes and signatures). One live dry quote matched `pnpm --filter intents live-quote` | merged, #62 |
 | A6 | The full answer (§3.5 and below). The text 1Click signs, ported, gives exactly the text the vault's fixture holds; 1Click's signature is checked inside the program; answers stay under 2048 bytes | merged, #63 |
 | A7 | Reproducible build: `programs/health-check/build-reproducible.sh`. Three clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc` | merged, #63 |
-| B0 | The two fixes before any testnet run: the fee's dry quote prices mainnet USDC (refunding `wrap.near` in testnet mode), and the Hyperliquid API comes from the input (`hl_api`). New build: 564,970 bytes, SHA-256 `86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a`, the same on two clean builds | **open, #66** |
+| B0 | The two fixes before any testnet run: the fee's dry quote prices mainnet USDC (refunding `wrap.near` in testnet mode), and the Hyperliquid API comes from the input (`hl_api`). New build: 564,970 bytes, SHA-256 `86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a`, the same on two clean builds | merged, #66 |
 
 The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test --offline`, clippy on native and `wasm32-wasip2`), approved by you and added in #60.
 
@@ -45,7 +45,7 @@ The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test 
 
 ## What's next for you
 
-From [§6 of the design](v2-design.md#6-build-plan-in-micro-steps). C and D are yours; the B steps (running the program on OutLayer testnet) are Soham's, and two constants in C come from them.
+From [§6 of the design](v2-design.md#6-build-plan-in-micro-steps). B, C and D are Prashant's; Soham reviews every PR and approves the gates in the working agreement. Two constants in C come from B6.
 
 **C. The vault (`contracts/vault`, a new version)**
 
@@ -57,7 +57,7 @@ From [§6 of the design](v2-design.md#6-build-plan-in-micro-steps). C and D are 
 6. **C6.** Sandbox: a forged answer that pays someone else, or a reused deposit address, is refused by the v1 rules.
 7. **C7.** `allow_poke` (optional, default `false`) in the vault's `PolicyInput` and `set_policy`. The `packages/shared` side is merged (#61): `Policy.allowPoke?`, `ALLOW_POKE_DEFAULT`, `allowsPoke()`. It's deliberately not in `POLICY_DEFAULTS`, which `sim.ts`, `attack.ts` and the keeper's tests spread into policies sent to today's vaults.
 
-**Depends on Soham's B6:** `POKE_MIN_DEPOSIT` (C3) and the callback's gas (C4/C5) come from the measured charge and gas of 10 real OutLayer runs. Use the design's estimates (0.0245 NEAR plus storage; 80 TGas) as placeholders until then.
+**Depends on B6:** `POKE_MIN_DEPOSIT` (C3) and the callback's gas (C4/C5) come from the measured charge and gas of 10 real OutLayer runs. Use the design's estimates (0.0245 NEAR plus storage; 80 TGas) as placeholders until then.
 
 **D. TypeScript**
 
@@ -130,14 +130,12 @@ Made by the A6 build (before B0 added `hl_api` to the input; the answer's format
 
 ## Who owns what in v2-beta
 
-As agreed for v2-beta on 1 December 2026:
+As agreed for v2-beta on 1 December 2026, and handed over in full the same evening:
 
 | Folder | Owner |
 | --- | --- |
-| `programs/` (`programs/health-check`) | Soham |
-| `contracts/vault` | Prashant |
-| `scripts/` | Prashant |
-| `apps/web` (the verify page, D2) | Prashant |
+| Every code folder, `programs/` included | Prashant writes; Soham reviews every PR and approves the gates |
 | `packages/shared` | both approve every change |
+| `README.md`, `docs/` | both write |
 
 CLAUDE.md's "Who owns what" table shows the same split.

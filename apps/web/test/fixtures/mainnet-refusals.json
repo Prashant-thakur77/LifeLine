@@ -1,0 +1,282 @@
+[
+ {
+  "status": {
+   "Failure": {
+    "ActionError": {
+     "index": 0,
+     "kind": {
+      "FunctionCallError": {
+       "ExecutionError": "Smart contract panicked: RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address"
+      }
+     }
+    }
+   }
+  },
+  "transaction": {
+   "signer_id": "keeper.lifeline-hq.near",
+   "public_key": "ed25519:3gzzTgYKz2AbXDBKSKFr5TucCVLMDPDpiWuFrG1mJU2C",
+   "receiver_id": "vault.lifeline-hq.near",
+   "actions": [
+    {
+     "FunctionCall": {
+      "args": "eyJ1c2VyIjoiM2Q2ZTBjNjQxYThhMjUwNDM4NWY1MTA4MGYwZWUzYWMwOTE4YTQ4NzE4MmQzN2MxMTI0NmExYWI0NjBjZGM2YSIsInRva2VuIjoiMTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMSIsImFtb3VudCI6IjIwMDAwMDAiLCJkZXBvc2l0X2FkZHJlc3MiOiJsaWZlbGluZS1ocS5uZWFyIiwicmVjaXBpZW50IjoiMHgwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDBkRWFEIiwicXVvdGVfaWQiOiJyZWZ1c2FsLWxhYi13cm9uZy1yZWNpcGllbnQiLCJxdW90ZSI6IntcImFtb3VudFwiOlwiMjAwMDAwMFwiLFwiYW1vdW50SW5cIjpcIjIwMDAwMDBcIixcImFtb3VudEluRm9ybWF0dGVkXCI6XCIyLjBcIixcImFtb3VudEluVXNkXCI6XCIxLjk5OTI3ODAwMDAwMFwiLFwiYW1vdW50T3V0XCI6XCIxNjg0Mjk2MDBcIixcImFtb3VudE91dEZvcm1hdHRlZFwiOlwiMS42ODQyOTZcIixcImFtb3VudE91dFVzZFwiOlwiMS42ODM2ODc5NjkxNDRcIixcImRlYWRsaW5lXCI6XCIyMDI2LTExLTE3VDIwOjIxOjE5LjEwN1pcIixcImRlcG9zaXRBZGRyZXNzXCI6XCIzMjk5NWI2YzFlOGZmOTBiNWFhMWNlOWZmNTRhMGZjNzUyYmNiODQyNmMxMzUyY2JhZTcwYTdmZmE0ZWU0Nzk2XCIsXCJkZXBvc2l0VHlwZVwiOlwiT1JJR0lOX0NIQUlOXCIsXCJkZXN0aW5hdGlvbkFzc2V0XCI6XCIxY3NfdjE6aHlwZXJjb3JlOmhpcDE6MHg2ZDFlN2NkZTUzYmE5NDY3Yjc4M2NiN2M1MzBjZTA1NFwiLFwiZHJ5XCI6ZmFsc2UsXCJtaW5BbW91bnRJblwiOlwiMjAwMDAwMFwiLFwibWluQW1vdW50T3V0XCI6XCIxNjY0MzUzMDBcIixcIm9yaWdpbkFzc2V0XCI6XCJuZXAxNDE6MTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMVwiLFwicmVjaXBpZW50XCI6XCIweDEzMTFiODBmNzI2Y2ZhODYwYjk0ODAzN2I0NTU4ODI3MTM5MDhkZTBcIixcInJlY2lwaWVudFR5cGVcIjpcIkRFU1RJTkFUSU9OX0NIQUlOXCIsXCJyZWZ1bmRGZWVcIjpcIjBcIixcInJlZnVuZFRvXCI6XCIzZDZlMGM2NDFhOGEyNTA0Mzg1ZjUxMDgwZjBlZTNhYzA5MThhNDg3MTgyZDM3YzExMjQ2YTFhYjQ2MGNkYzZhXCIsXCJyZWZ1bmRUeXBlXCI6XCJPUklHSU5fQ0hBSU5cIixcInNsaXBwYWdlVG9sZXJhbmNlXCI6MTAwLFwic3dhcFR5cGVcIjpcIkVYQUNUX0lOUFVUXCIsXCJ0aW1lRXN0aW1hdGVcIjozMCxcInRpbWVXaGVuSW5hY3RpdmVcIjpcIjIwMjYtMTEtMTdUMjA6MjE6MTkuMTA3WlwiLFwidGltZXN0YW1wXCI6XCIyMDI2LTExLTE0VDIwOjE2OjE5Ljk3NVpcIixcIndpdGhkcmF3RmVlXCI6XCIzMTUzMDAwMFwifSIsInNpZ25hdHVyZSI6ImVkMjU1MTk6M1pFaVAzdnhnSHB2WWRBUVFxdWNLS2Q3SjdXcXZUVEhBekRVN3M4RFE5dHlFcU1UQnU1NURxU0U0cjQ1c25mRzk2RkZFUDY0MndOTnVVVDNpU2pSQURHOSJ9",
+      "deposit": "0",
+      "gas": 60000000000000,
+      "method_name": "rescue"
+     }
+    }
+   ]
+  },
+  "receipts_outcome": [
+   {
+    "outcome": {
+     "executor_id": "vault.lifeline-hq.near",
+     "status": {
+      "Failure": {
+       "ActionError": {
+        "index": 0,
+        "kind": {
+         "FunctionCallError": {
+          "ExecutionError": "Smart contract panicked: RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "outcome": {
+     "executor_id": "keeper.lifeline-hq.near",
+     "status": {
+      "SuccessValue": ""
+     }
+    }
+   }
+  ]
+ },
+ {
+  "status": {
+   "Failure": {
+    "ActionError": {
+     "index": 0,
+     "kind": {
+      "FunctionCallError": {
+       "ExecutionError": "Smart contract panicked: OVER_PER_RESCUE: over this user's limit per rescue"
+      }
+     }
+    }
+   }
+  },
+  "transaction": {
+   "signer_id": "keeper.lifeline-hq.near",
+   "public_key": "ed25519:3gzzTgYKz2AbXDBKSKFr5TucCVLMDPDpiWuFrG1mJU2C",
+   "receiver_id": "vault.lifeline-hq.near",
+   "actions": [
+    {
+     "FunctionCall": {
+      "args": "eyJ1c2VyIjoiM2Q2ZTBjNjQxYThhMjUwNDM4NWY1MTA4MGYwZWUzYWMwOTE4YTQ4NzE4MmQzN2MxMTI0NmExYWI0NjBjZGM2YSIsInRva2VuIjoiMTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMSIsImFtb3VudCI6IjMwMDAwMDEiLCJkZXBvc2l0X2FkZHJlc3MiOiJsaWZlbGluZS1ocS5uZWFyIiwicmVjaXBpZW50IjoiMHgxMzExYjgwZjcyNmNmYTg2MGI5NDgwMzdiNDU1ODgyNzEzOTA4ZGUwIiwicXVvdGVfaWQiOiJyZWZ1c2FsLWxhYi1vdmVyLWNhcCIsInF1b3RlIjoie1wiYW1vdW50XCI6XCIyMDAwMDAwXCIsXCJhbW91bnRJblwiOlwiMjAwMDAwMFwiLFwiYW1vdW50SW5Gb3JtYXR0ZWRcIjpcIjIuMFwiLFwiYW1vdW50SW5Vc2RcIjpcIjEuOTk5Mjc4MDAwMDAwXCIsXCJhbW91bnRPdXRcIjpcIjE2ODQyOTYwMFwiLFwiYW1vdW50T3V0Rm9ybWF0dGVkXCI6XCIxLjY4NDI5NlwiLFwiYW1vdW50T3V0VXNkXCI6XCIxLjY4MzY4Nzk2OTE0NFwiLFwiZGVhZGxpbmVcIjpcIjIwMjYtMTEtMTdUMjA6MjE6MTkuMTA3WlwiLFwiZGVwb3NpdEFkZHJlc3NcIjpcIjMyOTk1YjZjMWU4ZmY5MGI1YWExY2U5ZmY1NGEwZmM3NTJiY2I4NDI2YzEzNTJjYmFlNzBhN2ZmYTRlZTQ3OTZcIixcImRlcG9zaXRUeXBlXCI6XCJPUklHSU5fQ0hBSU5cIixcImRlc3RpbmF0aW9uQXNzZXRcIjpcIjFjc192MTpoeXBlcmNvcmU6aGlwMToweDZkMWU3Y2RlNTNiYTk0NjdiNzgzY2I3YzUzMGNlMDU0XCIsXCJkcnlcIjpmYWxzZSxcIm1pbkFtb3VudEluXCI6XCIyMDAwMDAwXCIsXCJtaW5BbW91bnRPdXRcIjpcIjE2NjQzNTMwMFwiLFwib3JpZ2luQXNzZXRcIjpcIm5lcDE0MToxNzIwODYyOGY4NGY1ZDZhZDMzZjBkYTNiYmJlYjI3ZmZjYjM5OGVhYzUwMWEzMWJkNmFkMjAxMWUzNjEzM2ExXCIsXCJyZWNpcGllbnRcIjpcIjB4MTMxMWI4MGY3MjZjZmE4NjBiOTQ4MDM3YjQ1NTg4MjcxMzkwOGRlMFwiLFwicmVjaXBpZW50VHlwZVwiOlwiREVTVElOQVRJT05fQ0hBSU5cIixcInJlZnVuZEZlZVwiOlwiMFwiLFwicmVmdW5kVG9cIjpcIjNkNmUwYzY0MWE4YTI1MDQzODVmNTEwODBmMGVlM2FjMDkxOGE0ODcxODJkMzdjMTEyNDZhMWFiNDYwY2RjNmFcIixcInJlZnVuZFR5cGVcIjpcIk9SSUdJTl9DSEFJTlwiLFwic2xpcHBhZ2VUb2xlcmFuY2VcIjoxMDAsXCJzd2FwVHlwZVwiOlwiRVhBQ1RfSU5QVVRcIixcInRpbWVFc3RpbWF0ZVwiOjMwLFwidGltZVdoZW5JbmFjdGl2ZVwiOlwiMjAyNi0xMS0xN1QyMDoyMToxOS4xMDdaXCIsXCJ0aW1lc3RhbXBcIjpcIjIwMjYtMTEtMTRUMjA6MTY6MTkuOTc1WlwiLFwid2l0aGRyYXdGZWVcIjpcIjMxNTMwMDAwXCJ9Iiwic2lnbmF0dXJlIjoiZWQyNTUxOTozWkVpUDN2eGdIcHZZZEFRUXF1Y0tLZDdKN1dxdlRUSEF6RFU3czhEUTl0eUVxTVRCdTU1RHFTRTRyNDVzbmZHOTZGRkVQNjQyd05OdVVUM2lTalJBREc5In0=",
+      "deposit": "0",
+      "gas": 60000000000000,
+      "method_name": "rescue"
+     }
+    }
+   ]
+  },
+  "receipts_outcome": [
+   {
+    "outcome": {
+     "executor_id": "vault.lifeline-hq.near",
+     "status": {
+      "Failure": {
+       "ActionError": {
+        "index": 0,
+        "kind": {
+         "FunctionCallError": {
+          "ExecutionError": "Smart contract panicked: OVER_PER_RESCUE: over this user's limit per rescue"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "outcome": {
+     "executor_id": "keeper.lifeline-hq.near",
+     "status": {
+      "SuccessValue": ""
+     }
+    }
+   }
+  ]
+ },
+ {
+  "status": {
+   "Failure": {
+    "ActionError": {
+     "index": 0,
+     "kind": {
+      "FunctionCallError": {
+       "ExecutionError": "Smart contract panicked: DEPOSIT_REUSED: this deposit address was already paid"
+      }
+     }
+    }
+   }
+  },
+  "transaction": {
+   "signer_id": "keeper.lifeline-hq.near",
+   "public_key": "ed25519:3gzzTgYKz2AbXDBKSKFr5TucCVLMDPDpiWuFrG1mJU2C",
+   "receiver_id": "vault.lifeline-hq.near",
+   "actions": [
+    {
+     "FunctionCall": {
+      "args": "eyJ1c2VyIjoiM2Q2ZTBjNjQxYThhMjUwNDM4NWY1MTA4MGYwZWUzYWMwOTE4YTQ4NzE4MmQzN2MxMTI0NmExYWI0NjBjZGM2YSIsInRva2VuIjoiMTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMSIsImFtb3VudCI6IjIwMDAwMDAiLCJkZXBvc2l0X2FkZHJlc3MiOiIzMjk5NWI2YzFlOGZmOTBiNWFhMWNlOWZmNTRhMGZjNzUyYmNiODQyNmMxMzUyY2JhZTcwYTdmZmE0ZWU0Nzk2IiwicmVjaXBpZW50IjoiMHgxMzExYjgwZjcyNmNmYTg2MGI5NDgwMzdiNDU1ODgyNzEzOTA4ZGUwIiwicXVvdGVfaWQiOiJyZWZ1c2FsLWxhYi1yZXVzZWQtZGVwb3NpdCIsInF1b3RlIjoie1wiYW1vdW50XCI6XCIyMDAwMDAwXCIsXCJhbW91bnRJblwiOlwiMjAwMDAwMFwiLFwiYW1vdW50SW5Gb3JtYXR0ZWRcIjpcIjIuMFwiLFwiYW1vdW50SW5Vc2RcIjpcIjEuOTk5Mjc4MDAwMDAwXCIsXCJhbW91bnRPdXRcIjpcIjE2ODQyOTYwMFwiLFwiYW1vdW50T3V0Rm9ybWF0dGVkXCI6XCIxLjY4NDI5NlwiLFwiYW1vdW50T3V0VXNkXCI6XCIxLjY4MzY4Nzk2OTE0NFwiLFwiZGVhZGxpbmVcIjpcIjIwMjYtMTEtMTdUMjA6MjE6MTkuMTA3WlwiLFwiZGVwb3NpdEFkZHJlc3NcIjpcIjMyOTk1YjZjMWU4ZmY5MGI1YWExY2U5ZmY1NGEwZmM3NTJiY2I4NDI2YzEzNTJjYmFlNzBhN2ZmYTRlZTQ3OTZcIixcImRlcG9zaXRUeXBlXCI6XCJPUklHSU5fQ0hBSU5cIixcImRlc3RpbmF0aW9uQXNzZXRcIjpcIjFjc192MTpoeXBlcmNvcmU6aGlwMToweDZkMWU3Y2RlNTNiYTk0NjdiNzgzY2I3YzUzMGNlMDU0XCIsXCJkcnlcIjpmYWxzZSxcIm1pbkFtb3VudEluXCI6XCIyMDAwMDAwXCIsXCJtaW5BbW91bnRPdXRcIjpcIjE2NjQzNTMwMFwiLFwib3JpZ2luQXNzZXRcIjpcIm5lcDE0MToxNzIwODYyOGY4NGY1ZDZhZDMzZjBkYTNiYmJlYjI3ZmZjYjM5OGVhYzUwMWEzMWJkNmFkMjAxMWUzNjEzM2ExXCIsXCJyZWNpcGllbnRcIjpcIjB4MTMxMWI4MGY3MjZjZmE4NjBiOTQ4MDM3YjQ1NTg4MjcxMzkwOGRlMFwiLFwicmVjaXBpZW50VHlwZVwiOlwiREVTVElOQVRJT05fQ0hBSU5cIixcInJlZnVuZEZlZVwiOlwiMFwiLFwicmVmdW5kVG9cIjpcIjNkNmUwYzY0MWE4YTI1MDQzODVmNTEwODBmMGVlM2FjMDkxOGE0ODcxODJkMzdjMTEyNDZhMWFiNDYwY2RjNmFcIixcInJlZnVuZFR5cGVcIjpcIk9SSUdJTl9DSEFJTlwiLFwic2xpcHBhZ2VUb2xlcmFuY2VcIjoxMDAsXCJzd2FwVHlwZVwiOlwiRVhBQ1RfSU5QVVRcIixcInRpbWVFc3RpbWF0ZVwiOjMwLFwidGltZVdoZW5JbmFjdGl2ZVwiOlwiMjAyNi0xMS0xN1QyMDoyMToxOS4xMDdaXCIsXCJ0aW1lc3RhbXBcIjpcIjIwMjYtMTEtMTRUMjA6MTY6MTkuOTc1WlwiLFwid2l0aGRyYXdGZWVcIjpcIjMxNTMwMDAwXCJ9Iiwic2lnbmF0dXJlIjoiZWQyNTUxOTozWkVpUDN2eGdIcHZZZEFRUXF1Y0tLZDdKN1dxdlRUSEF6RFU3czhEUTl0eUVxTVRCdTU1RHFTRTRyNDVzbmZHOTZGRkVQNjQyd05OdVVUM2lTalJBREc5In0=",
+      "deposit": "0",
+      "gas": 60000000000000,
+      "method_name": "rescue"
+     }
+    }
+   ]
+  },
+  "receipts_outcome": [
+   {
+    "outcome": {
+     "executor_id": "vault.lifeline-hq.near",
+     "status": {
+      "Failure": {
+       "ActionError": {
+        "index": 0,
+        "kind": {
+         "FunctionCallError": {
+          "ExecutionError": "Smart contract panicked: DEPOSIT_REUSED: this deposit address was already paid"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "outcome": {
+     "executor_id": "keeper.lifeline-hq.near",
+     "status": {
+      "SuccessValue": ""
+     }
+    }
+   }
+  ]
+ },
+ {
+  "status": {
+   "Failure": {
+    "ActionError": {
+     "index": 0,
+     "kind": {
+      "FunctionCallError": {
+       "ExecutionError": "Smart contract panicked: BAD_QUOTE: 1Click didn't sign this quote"
+      }
+     }
+    }
+   }
+  },
+  "transaction": {
+   "signer_id": "keeper.lifeline-hq.near",
+   "public_key": "ed25519:3gzzTgYKz2AbXDBKSKFr5TucCVLMDPDpiWuFrG1mJU2C",
+   "receiver_id": "vault.lifeline-hq.near",
+   "actions": [
+    {
+     "FunctionCall": {
+      "args": "eyJ1c2VyIjoiM2Q2ZTBjNjQxYThhMjUwNDM4NWY1MTA4MGYwZWUzYWMwOTE4YTQ4NzE4MmQzN2MxMTI0NmExYWI0NjBjZGM2YSIsInRva2VuIjoiMTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMSIsImFtb3VudCI6IjIwMDAwMDAiLCJkZXBvc2l0X2FkZHJlc3MiOiJsaWZlbGluZS1ocS5uZWFyIiwicmVjaXBpZW50IjoiMHgxMzExYjgwZjcyNmNmYTg2MGI5NDgwMzdiNDU1ODgyNzEzOTA4ZGUwIiwicXVvdGVfaWQiOiJyZWZ1c2FsLWxhYi1lZGl0ZWQtcXVvdGUiLCJxdW90ZSI6IntcImFtb3VudFwiOlwiMjAwMDAwMFwiLFwiYW1vdW50SW5cIjpcIjIwMDAwMDBcIixcImFtb3VudEluRm9ybWF0dGVkXCI6XCIyLjBcIixcImFtb3VudEluVXNkXCI6XCIxLjk5OTI3ODAwMDAwMFwiLFwiYW1vdW50T3V0XCI6XCIxNjg0Mjk2MDBcIixcImFtb3VudE91dEZvcm1hdHRlZFwiOlwiMS42ODQyOTZcIixcImFtb3VudE91dFVzZFwiOlwiMS42ODM2ODc5NjkxNDRcIixcImRlYWRsaW5lXCI6XCIyMDI2LTExLTE3VDIwOjIxOjE5LjEwN1pcIixcImRlcG9zaXRBZGRyZXNzXCI6XCJsaWZlbGluZS1ocS5uZWFyXCIsXCJkZXBvc2l0VHlwZVwiOlwiT1JJR0lOX0NIQUlOXCIsXCJkZXN0aW5hdGlvbkFzc2V0XCI6XCIxY3NfdjE6aHlwZXJjb3JlOmhpcDE6MHg2ZDFlN2NkZTUzYmE5NDY3Yjc4M2NiN2M1MzBjZTA1NFwiLFwiZHJ5XCI6ZmFsc2UsXCJtaW5BbW91bnRJblwiOlwiMjAwMDAwMFwiLFwibWluQW1vdW50T3V0XCI6XCIxNjY0MzUzMDBcIixcIm9yaWdpbkFzc2V0XCI6XCJuZXAxNDE6MTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMVwiLFwicmVjaXBpZW50XCI6XCIweDEzMTFiODBmNzI2Y2ZhODYwYjk0ODAzN2I0NTU4ODI3MTM5MDhkZTBcIixcInJlY2lwaWVudFR5cGVcIjpcIkRFU1RJTkFUSU9OX0NIQUlOXCIsXCJyZWZ1bmRGZWVcIjpcIjBcIixcInJlZnVuZFRvXCI6XCIzZDZlMGM2NDFhOGEyNTA0Mzg1ZjUxMDgwZjBlZTNhYzA5MThhNDg3MTgyZDM3YzExMjQ2YTFhYjQ2MGNkYzZhXCIsXCJyZWZ1bmRUeXBlXCI6XCJPUklHSU5fQ0hBSU5cIixcInNsaXBwYWdlVG9sZXJhbmNlXCI6MTAwLFwic3dhcFR5cGVcIjpcIkVYQUNUX0lOUFVUXCIsXCJ0aW1lRXN0aW1hdGVcIjozMCxcInRpbWVXaGVuSW5hY3RpdmVcIjpcIjIwMjYtMTEtMTdUMjA6MjE6MTkuMTA3WlwiLFwidGltZXN0YW1wXCI6XCIyMDI2LTExLTE0VDIwOjE2OjE5Ljk3NVpcIixcIndpdGhkcmF3RmVlXCI6XCIzMTUzMDAwMFwifSIsInNpZ25hdHVyZSI6ImVkMjU1MTk6M1pFaVAzdnhnSHB2WWRBUVFxdWNLS2Q3SjdXcXZUVEhBekRVN3M4RFE5dHlFcU1UQnU1NURxU0U0cjQ1c25mRzk2RkZFUDY0MndOTnVVVDNpU2pSQURHOSJ9",
+      "deposit": "0",
+      "gas": 60000000000000,
+      "method_name": "rescue"
+     }
+    }
+   ]
+  },
+  "receipts_outcome": [
+   {
+    "outcome": {
+     "executor_id": "vault.lifeline-hq.near",
+     "status": {
+      "Failure": {
+       "ActionError": {
+        "index": 0,
+        "kind": {
+         "FunctionCallError": {
+          "ExecutionError": "Smart contract panicked: BAD_QUOTE: 1Click didn't sign this quote"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "outcome": {
+     "executor_id": "keeper.lifeline-hq.near",
+     "status": {
+      "SuccessValue": ""
+     }
+    }
+   }
+  ]
+ },
+ {
+  "status": {
+   "Failure": {
+    "ActionError": {
+     "index": 0,
+     "kind": {
+      "FunctionCallError": {
+       "ExecutionError": "Smart contract panicked: BAD_QUOTE: its deposit address isn't the one this rescue pays; it's more than 2 minutes old"
+      }
+     }
+    }
+   }
+  },
+  "transaction": {
+   "signer_id": "keeper.lifeline-hq.near",
+   "public_key": "ed25519:3gzzTgYKz2AbXDBKSKFr5TucCVLMDPDpiWuFrG1mJU2C",
+   "receiver_id": "vault.lifeline-hq.near",
+   "actions": [
+    {
+     "FunctionCall": {
+      "args": "eyJ1c2VyIjoiM2Q2ZTBjNjQxYThhMjUwNDM4NWY1MTA4MGYwZWUzYWMwOTE4YTQ4NzE4MmQzN2MxMTI0NmExYWI0NjBjZGM2YSIsInRva2VuIjoiMTcyMDg2MjhmODRmNWQ2YWQzM2YwZGEzYmJiZWIyN2ZmY2IzOThlYWM1MDFhMzFiZDZhZDIwMTFlMzYxMzNhMSIsImFtb3VudCI6IjIwMDAwMDAiLCJkZXBvc2l0X2FkZHJlc3MiOiJsaWZlbGluZS1ocS5uZWFyIiwicmVjaXBpZW50IjoiMHgxMzExYjgwZjcyNmNmYTg2MGI5NDgwMzdiNDU1ODgyNzEzOTA4ZGUwIiwicXVvdGVfaWQiOiJyZWZ1c2FsLWxhYi1yZXBsYXllZC1xdW90ZSIsInF1b3RlIjoie1wiYW1vdW50XCI6XCIyMDAwMDAwXCIsXCJhbW91bnRJblwiOlwiMjAwMDAwMFwiLFwiYW1vdW50SW5Gb3JtYXR0ZWRcIjpcIjIuMFwiLFwiYW1vdW50SW5Vc2RcIjpcIjEuOTk5Mjc4MDAwMDAwXCIsXCJhbW91bnRPdXRcIjpcIjE2ODQyOTYwMFwiLFwiYW1vdW50T3V0Rm9ybWF0dGVkXCI6XCIxLjY4NDI5NlwiLFwiYW1vdW50T3V0VXNkXCI6XCIxLjY4MzY4Nzk2OTE0NFwiLFwiZGVhZGxpbmVcIjpcIjIwMjYtMTEtMTdUMjA6MjE6MTkuMTA3WlwiLFwiZGVwb3NpdEFkZHJlc3NcIjpcIjMyOTk1YjZjMWU4ZmY5MGI1YWExY2U5ZmY1NGEwZmM3NTJiY2I4NDI2YzEzNTJjYmFlNzBhN2ZmYTRlZTQ3OTZcIixcImRlcG9zaXRUeXBlXCI6XCJPUklHSU5fQ0hBSU5cIixcImRlc3RpbmF0aW9uQXNzZXRcIjpcIjFjc192MTpoeXBlcmNvcmU6aGlwMToweDZkMWU3Y2RlNTNiYTk0NjdiNzgzY2I3YzUzMGNlMDU0XCIsXCJkcnlcIjpmYWxzZSxcIm1pbkFtb3VudEluXCI6XCIyMDAwMDAwXCIsXCJtaW5BbW91bnRPdXRcIjpcIjE2NjQzNTMwMFwiLFwib3JpZ2luQXNzZXRcIjpcIm5lcDE0MToxNzIwODYyOGY4NGY1ZDZhZDMzZjBkYTNiYmJlYjI3ZmZjYjM5OGVhYzUwMWEzMWJkNmFkMjAxMWUzNjEzM2ExXCIsXCJyZWNpcGllbnRcIjpcIjB4MTMxMWI4MGY3MjZjZmE4NjBiOTQ4MDM3YjQ1NTg4MjcxMzkwOGRlMFwiLFwicmVjaXBpZW50VHlwZVwiOlwiREVTVElOQVRJT05fQ0hBSU5cIixcInJlZnVuZEZlZVwiOlwiMFwiLFwicmVmdW5kVG9cIjpcIjNkNmUwYzY0MWE4YTI1MDQzODVmNTEwODBmMGVlM2FjMDkxOGE0ODcxODJkMzdjMTEyNDZhMWFiNDYwY2RjNmFcIixcInJlZnVuZFR5cGVcIjpcIk9SSUdJTl9DSEFJTlwiLFwic2xpcHBhZ2VUb2xlcmFuY2VcIjoxMDAsXCJzd2FwVHlwZVwiOlwiRVhBQ1RfSU5QVVRcIixcInRpbWVFc3RpbWF0ZVwiOjMwLFwidGltZVdoZW5JbmFjdGl2ZVwiOlwiMjAyNi0xMS0xN1QyMDoyMToxOS4xMDdaXCIsXCJ0aW1lc3RhbXBcIjpcIjIwMjYtMTEtMTRUMjA6MTY6MTkuOTc1WlwiLFwid2l0aGRyYXdGZWVcIjpcIjMxNTMwMDAwXCJ9Iiwic2lnbmF0dXJlIjoiZWQyNTUxOTozWkVpUDN2eGdIcHZZZEFRUXF1Y0tLZDdKN1dxdlRUSEF6RFU3czhEUTl0eUVxTVRCdTU1RHFTRTRyNDVzbmZHOTZGRkVQNjQyd05OdVVUM2lTalJBREc5In0=",
+      "deposit": "0",
+      "gas": 60000000000000,
+      "method_name": "rescue"
+     }
+    }
+   ]
+  },
+  "receipts_outcome": [
+   {
+    "outcome": {
+     "executor_id": "vault.lifeline-hq.near",
+     "status": {
+      "Failure": {
+       "ActionError": {
+        "index": 0,
+        "kind": {
+         "FunctionCallError": {
+          "ExecutionError": "Smart contract panicked: BAD_QUOTE: its deposit address isn't the one this rescue pays; it's more than 2 minutes old"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "outcome": {
+     "executor_id": "keeper.lifeline-hq.near",
+     "status": {
+      "SuccessValue": ""
+     }
+    }
+   }
+  ]
+ }
+]
