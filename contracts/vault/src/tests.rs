@@ -1181,9 +1181,9 @@ fn settling_clears_the_pending_poke_and_ignores_an_unknown_one() {
     as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
     let _ = vault.poke(acc(ALICE), None);
     callback(PromiseResult::Successful(b"null".to_vec()), START + MINUTE_NS);
-    assert!(!vault.on_health_result(acc(ALICE), 7));
+    assert!(matches!(vault.on_health_result(acc(ALICE), 7), PromiseOrValue::Value(false)));
     assert!(vault.get_pending_poke(acc(ALICE)).is_some());
-    assert!(!vault.on_health_result(acc(ALICE), 0));
+    assert!(matches!(vault.on_health_result(acc(ALICE), 0), PromiseOrValue::Value(false)));
     assert_eq!(vault.get_pending_poke(acc(ALICE)), None);
     assert_eq!(reserve(&vault), 10 * USDC_1);
 }
@@ -1194,7 +1194,7 @@ fn when_outlayer_refuses_the_poker_gets_the_whole_deposit_back() {
     as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
     let _ = vault.poke(acc(ALICE), None);
     callback(PromiseResult::Failed, START + MINUTE_NS);
-    assert!(!vault.on_health_result(acc(ALICE), 0));
+    assert!(matches!(vault.on_health_result(acc(ALICE), 0), PromiseOrValue::Value(false)));
     let refused = events().into_iter().find(|e| e["event"] == "poke_refused_by_outlayer").unwrap();
     assert_eq!(refused["data"][0]["refunded"], POKE_DEPOSIT.as_yoctonear().to_string());
     assert_eq!(refused["data"][0]["caller"], POKER);
@@ -1207,9 +1207,160 @@ fn when_outlayer_answers_only_the_held_part_comes_back() {
     as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
     let _ = vault.poke(acc(ALICE), None);
     callback(PromiseResult::Successful(b"null".to_vec()), START + MINUTE_NS);
-    assert!(!vault.on_health_result(acc(ALICE), 0));
-    let settled = events().into_iter().find(|e| e["event"] == "poke_settled").unwrap();
+    assert!(matches!(vault.on_health_result(acc(ALICE), 0), PromiseOrValue::Value(false)));
+    let settled = events().into_iter().find(|e| e["event"] == "poke_failed").unwrap();
     assert_eq!(settled["data"][0]["refunded"], poke::POKE_HELD.as_yoctonear().to_string());
+}
+
+// ---- C4: on_health_result, one test per branch ----
+
+/// An answer as the program gives it, for Alice under the default policy (trigger 1.5).
+fn answer(now: u64, decision: &str, value: &str, margin: &str, amount: u128, quote_id: &str) -> Value {
+    let deposit = deposit_for(quote_id);
+    let quote = quote_json(now, USDC, amount, &HL.to_ascii_lowercase(), &deposit).to_string();
+    let signature = sign(&quote);
+    let mut a = json!({
+        "v": 1, "user": ALICE, "hl_address": HL.to_ascii_lowercase(), "observed_at_ms": now / 1_000_000 - 5_000,
+        "account_value": value, "maintenance_margin": margin, "health": "1.1", "decision": decision, "reason": "test",
+    });
+    if decision == "rescue" {
+        a["rescue"] = json!({
+            "token": USDC, "amount": amount.to_string(), "deposit_address": deposit,
+            "recipient": HL.to_ascii_lowercase(), "quote_id": quote_id, "quote": quote, "signature": signature,
+        });
+    }
+    a
+}
+
+/// Pokes Alice, then settles the poke with `result`; returns what the callback logged.
+fn settle(vault: &mut Vault, now: u64, result: PromiseResult) -> (PromiseOrValue<bool>, Vec<Value>) {
+    as_poker(POKE_DEPOSIT, now, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(result, now);
+    let outcome = vault.on_health_result(acc(ALICE), 0);
+    (outcome, events())
+}
+
+fn answered(a: &Value) -> PromiseResult {
+    PromiseResult::Successful(a.to_string().into_bytes())
+}
+
+fn last_event(events: &[Value]) -> (String, Value) {
+    let e = events.last().unwrap().clone();
+    (e["event"].as_str().unwrap().to_string(), e["data"][0].clone())
+}
+
+#[test]
+fn c4_outlayer_refused_returns_everything() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, START + MINUTE_NS, PromiseResult::Failed);
+    assert_eq!(last_event(&ev).0, "poke_refused_by_outlayer");
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+}
+
+#[test]
+fn c4_a_failed_run_is_unknown_and_moves_nothing() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, START + MINUTE_NS, PromiseResult::Successful(b"null".to_vec()));
+    assert_eq!(last_event(&ev).0, "poke_failed");
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+    assert_eq!(vault.get_pending_poke(acc(ALICE)), None);
+}
+
+#[test]
+fn c4_answers_that_arent_this_pokes_are_rejected() {
+    let now = START + MINUTE_NS;
+    let base = || answer(now, "rescue", "100", "80", 3 * USDC_1, "c4-x");
+    let cases: Vec<(Value, &str)> = vec![
+        ({ let mut a = base(); a["user"] = json!(ATTACKER); a }, "WRONG_USER"),
+        ({ let mut a = base(); a["hl_address"] = json!(OTHER_HL); a }, "WRONG_ADDRESS"),
+        ({ let mut a = base(); a["observed_at_ms"] = json!(now / 1_000_000 - 61_000); a }, "STALE_READING"),
+        ({ let mut a = base(); a["observed_at_ms"] = json!(now / 1_000_000 + 61_000); a }, "STALE_READING"),
+        ({ let mut a = base(); a["v"] = json!(2); a }, "BAD_VERSION"),
+        ({ let mut a = base(); a["decision"] = json!("yes"); a }, "BAD_DECISION"),
+    ];
+    for (a, reason) in cases {
+        let mut vault = pokeable(10 * USDC_1, true);
+        let (_, ev) = settle(&mut vault, now, answered(&a));
+        assert_eq!(last_event(&ev), ("poke_answer_rejected".to_string(), last_event(&ev).1.clone()));
+        assert_eq!(last_event(&ev).1["reason"], reason);
+        assert_eq!(reserve(&vault), 10 * USDC_1);
+    }
+}
+
+#[test]
+fn c4_none_and_unknown_only_log_the_reading() {
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, now, answered(&answer(now, "none", "300", "100", 0, "c4-n")));
+    let (event, data) = last_event(&ev);
+    assert_eq!(event, "health_checked");
+    assert_eq!(data["health"], "3");
+    assert_eq!(data["decision"], "none");
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, now, answered(&json!({ "v": 1, "user": ALICE, "decision": "unknown", "reason": "ISOLATED_ONLY" })));
+    assert_eq!(last_event(&ev).1["decision"], "unknown");
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+}
+
+#[test]
+fn c4_a_lying_answer_is_refused_and_moves_nothing() {
+    // decision "rescue" and health "1.1", but its own numbers give 2.0: above the 1.5 trigger.
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, now, answered(&answer(now, "rescue", "200", "100", 3 * USDC_1, "c4-lie")));
+    let (event, data) = last_event(&ev);
+    assert_eq!((event.as_str(), data["reason"].as_str()), ("poke_answer_rejected", Some("NOT_BELOW_TRIGGER")));
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+    assert_eq!(vault.get_rescue_count(acc(ALICE)), 0);
+}
+
+#[test]
+fn c4_health_exactly_at_the_trigger_a_zero_margin_or_bad_numbers_never_rescue() {
+    let now = START + MINUTE_NS;
+    for (value, margin) in [("150", "100"), ("100", "0"), ("100", "-5"), ("1e9", "100"), ("abc", "100"), ("", "100")] {
+        let mut vault = pokeable(10 * USDC_1, true);
+        let (_, ev) = settle(&mut vault, now, answered(&answer(now, "rescue", value, margin, 3 * USDC_1, "c4-edge")));
+        assert_eq!(last_event(&ev).1["reason"], "NOT_BELOW_TRIGGER", "{value}/{margin}");
+        assert_eq!(reserve(&vault), 10 * USDC_1);
+    }
+}
+
+#[test]
+fn c4_a_rescue_the_v1_rules_refuse_moves_nothing() {
+    let now = START + MINUTE_NS;
+    let mut forged = answer(now, "rescue", "100", "80", 3 * USDC_1, "c4-forged");
+    forged["rescue"]["signature"] = json!(sign("not the quote"));
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut vault, now, answered(&forged));
+    let (event, data) = last_event(&ev);
+    assert_eq!((event.as_str(), data["code"].as_str()), ("poke_rescue_refused", Some("BAD_QUOTE")));
+    let mut big = pokeable(10 * USDC_1, true);
+    let (_, ev) = settle(&mut big, now, answered(&answer(now, "rescue", "100", "80", 26 * USDC_1, "c4-big")));
+    assert_eq!(last_event(&ev).1["code"], "OVER_PER_RESCUE");
+    assert_eq!(reserve(&big), 10 * USDC_1);
+}
+
+#[test]
+fn c4_a_sound_rescue_is_sent_and_says_it_came_from_a_poke() {
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(10 * USDC_1, true);
+    let (outcome, ev) = settle(&mut vault, now, answered(&answer(now, "rescue", "100", "80", 3 * USDC_1, "c4-ok")));
+    assert!(matches!(outcome, PromiseOrValue::Promise(_)));
+    assert_eq!(reserve(&vault), 7 * USDC_1);
+    assert_eq!(vault.get_rescue_count(acc(ALICE)), 1);
+    let rescue = ev.iter().find(|e| e["event"] == "rescue").unwrap();
+    assert_eq!(rescue["data"][0]["via"], "poke");
+    assert_eq!(rescue["data"][0]["caller"], POKER);
+    assert_eq!(rescue["data"][0]["recipient"], HL.to_ascii_lowercase());
+}
+
+#[test]
+fn c4_a_v1_rescue_event_is_unchanged() {
+    let mut vault = vault_with(10 * USDC_1);
+    rescue(&mut vault, START + MINUTE_NS, 3 * USDC_1, "c4-v1");
+    let rescue = events().into_iter().find(|e| e["event"] == "rescue").unwrap();
+    assert!(rescue["data"][0].get("via").is_none());
 }
 
 #[test]
