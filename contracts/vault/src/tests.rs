@@ -1211,3 +1211,36 @@ fn when_outlayer_answers_only_the_held_part_comes_back() {
     let settled = events().into_iter().find(|e| e["event"] == "poke_settled").unwrap();
     assert_eq!(settled["data"][0]["refunded"], poke::POKE_HELD.as_yoctonear().to_string());
 }
+
+#[test]
+fn c3_a_deposit_over_four_times_the_minimum_is_refused() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    let why = poke_refusal(&mut vault, NearToken::from_yoctonear(POKE_DEPOSIT.as_yoctonear() * 4 + 1), START + MINUTE_NS, 300, 100, None).unwrap_or_default();
+    assert!(why.contains("DEPOSIT_TOO_LARGE"), "{why}");
+    assert_eq!(poke_refusal(&mut vault, NearToken::from_yoctonear(POKE_DEPOSIT.as_yoctonear() * 4), START + MINUTE_NS, 300, 100, None), None);
+}
+
+#[test]
+fn c3_a_stale_pokes_late_callback_still_settles_it() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    // 400 blocks on, a second poke replaces the stale one.
+    as_poker(POKE_DEPOSIT, START + 2 * MINUTE_NS, 300, 600);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(PromiseResult::Failed, START + 2 * MINUTE_NS);
+    let _ = vault.on_health_result(acc(ALICE), 0);
+    let refused = events().into_iter().find(|e| e["event"] == "poke_refused_by_outlayer").unwrap();
+    assert_eq!(refused["data"][0]["nonce"], "0");
+    assert_eq!(vault.get_pending_poke(acc(ALICE)).unwrap()["nonce"], "1");
+}
+
+#[test]
+fn c3_a_refusal_at_the_door_frees_the_30_seconds() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(PromiseResult::Failed, START + MINUTE_NS);
+    let _ = vault.on_health_result(acc(ALICE), 0);
+    assert_eq!(poke_refusal(&mut vault, POKE_DEPOSIT, START + MINUTE_NS + SEC_NS, 300, 101, None), None);
+}

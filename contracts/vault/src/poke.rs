@@ -16,6 +16,10 @@ pub const POKE_MIN_INTERVAL_NS: u64 = 30 * SEC_NS;
 pub const POKE_STALE_BLOCKS: u64 = 400;
 /// `request_execution` needs at least 100 Tgas, and OutLayer asks callers to attach 300.
 pub const MIN_POKE_GAS: Gas = Gas::from_tgas(300);
+/// A poke may attach at most this many times `poke_min_deposit`. When OutLayer's settlement
+/// fails after it took the request, the callback sees the same `Failed` as a refusal at the
+/// door and refunds what it forwarded: the cap bounds what that can ever cost the vault.
+pub const MAX_DEPOSIT_FACTOR: u128 = 4;
 /// The callback runs the v1 rescue, which needs at least 60 Tgas (B6 kept 80).
 pub const GAS_ON_HEALTH_RESULT: Gas = Gas::from_tgas(80);
 /// Held by the vault from each poke: the deposit address's token storage a rescue pays,
@@ -27,6 +31,9 @@ pub const POKE_HELD: NearToken = NearToken::from_yoctonear(crate::TOKEN_STORAGE_
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PokeState {
     pub pending: Option<Pending>,
+    /// A pending poke that went stale and was replaced: its callback can still arrive and
+    /// settle it, so its poker's money is never stranded.
+    pub stale: Option<Pending>,
     pub last_at_ns: u64,
     pub next_nonce: u64,
 }
@@ -125,6 +132,10 @@ impl Vault {
                 refuse("POKE_IN_FLIGHT: a health check for this user is already running");
             }
         }
+        let attached = env::attached_deposit();
+        if attached.as_yoctonear() > setup.poke_min_deposit.0.saturating_mul(MAX_DEPOSIT_FACTOR) {
+            refuse("DEPOSIT_TOO_LARGE: attach at most 4 times get_program().poke_min_deposit");
+        }
         if state.last_at_ns > 0 && now.saturating_sub(state.last_at_ns) < POKE_MIN_INTERVAL_NS {
             refuse("POKE_TOO_SOON: at most one health check every 30 s per user");
         }
@@ -147,7 +158,6 @@ impl Vault {
         if max_amount < MIN_RESCUE {
             refuse("OVER_PER_RESCUE: the limit per rescue is under the smallest rescue");
         }
-        let attached = env::attached_deposit();
         if attached.as_yoctonear() < setup.poke_min_deposit.0.max(POKE_HELD.as_yoctonear() + 1) {
             refuse("DEPOSIT_TOO_SMALL: attach at least get_program().poke_min_deposit");
         }
@@ -160,6 +170,13 @@ impl Vault {
         state.next_nonce += 1;
         state.last_at_ns = now;
         let forwarded = attached.saturating_sub(POKE_HELD);
+        // A stale pending poke moves aside, so its late callback can still settle it. One that
+        // was already aside gets its held part back now: its run is long over.
+        if let Some(old) = state.pending.take() {
+            if let Some(older) = state.stale.replace(old) {
+                Promise::new(older.caller).transfer(NearToken::from_yoctonear(older.held)).detach();
+            }
+        }
         state.pending = Some(Pending { caller: caller.clone(), nonce, at_block: env::block_height(), held: POKE_HELD.as_yoctonear(), forwarded: forwarded.as_yoctonear() });
         save_state(&user, &state);
 
@@ -168,7 +185,8 @@ impl Vault {
         let args = near_sdk::serde_json::to_vec(&request_args(&setup, mirror, &input, &caller)).unwrap_or_default();
         Promise::new(setup.outlayer)
             .function_call_weight("request_execution".to_string(), args, forwarded, Gas::from_gas(0), GasWeight(1))
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_ON_HEALTH_RESULT).on_health_result(user, nonce))
+            // All the unreserved gas goes to `request_execution` (design §3.3); the callback has its fixed 80 Tgas.
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_ON_HEALTH_RESULT).with_unused_gas_weight(0).on_health_result(user, nonce))
     }
 
     /// Settles a poke. In this version it never rescues: it clears the pending poke and
@@ -178,13 +196,23 @@ impl Vault {
     #[private]
     pub fn on_health_result(&mut self, user: AccountId, nonce: u64) -> bool {
         let mut state = load_state(&user);
-        let Some(pending) = state.pending.clone().filter(|p| p.nonce == nonce) else {
+        let pending = if state.pending.as_ref().is_some_and(|p| p.nonce == nonce) {
+            state.pending.take()
+        } else if state.stale.as_ref().is_some_and(|p| p.nonce == nonce) {
+            state.stale.take()
+        } else {
+            None
+        };
+        let Some(pending) = pending else {
             emit("poke_unknown", json!({ "user": user, "nonce": nonce.to_string() }));
             return false;
         };
-        state.pending = None;
-        save_state(&user, &state);
         let refused = env::promise_results_count() != 1 || matches!(env::promise_result_checked(0, 0), Err(near_sdk::PromiseError::Failed));
+        if refused {
+            // Refused at the door costs the poker nothing, so it doesn't use up the user's 30 s either.
+            state.last_at_ns = 0;
+        }
+        save_state(&user, &state);
         let refund = pending.held + if refused { pending.forwarded } else { 0 };
         Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(refund)).detach();
         let event = if refused { "poke_refused_by_outlayer" } else { "poke_settled" };
