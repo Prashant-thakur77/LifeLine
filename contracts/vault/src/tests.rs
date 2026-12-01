@@ -1034,3 +1034,156 @@ fn allow_poke_is_per_user_and_parses_from_json() {
     .unwrap();
     assert_eq!(without.allow_poke, None);
 }
+
+// ---- C3: poke's pre-checks, the program's input and OutLayer's arguments ----
+
+const POKER: &str = "poker.near";
+const POKE_DEPOSIT: NearToken = NearToken::from_millinear(30);
+
+fn testnet_setup() -> program::PokeSetup {
+    let sha256 = "4a4299fb21fafdfe7a70518bc3f3e41bbe73dab1f63ee90e4d4aeffb3320209b".to_string();
+    program::PokeSetup {
+        outlayer: acc("outlayer.testnet"),
+        program: program::Program {
+            urls: vec![format!("https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/{sha256}.wasm")],
+            sha256,
+            build_target: program::BUILD_TARGET.into(),
+        },
+        limits: program::Limits { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
+        hl_api: program::HL_API_TESTNET.into(),
+        secrets_ref: Some(program::SecretsRef { account_id: acc("lifeline-team.testnet"), profile: "stand-in".into() }),
+        poke_min_deposit: U128(POKE_DEPOSIT.as_yoctonear()),
+    }
+}
+
+/// A v2 vault, Alice opted in with `reserve` USDC, ready to be poked.
+fn pokeable(reserve: u128, allow: bool) -> Vault {
+    fresh_chain();
+    let mut vault = Vault::new_with_program(vec![acc(USDC)], test_signer_key(), testnet_setup());
+    as_(ALICE, REGISTRATION_DEPOSIT, START);
+    vault.set_policy(PolicyInput { allow_poke: Some(allow), ..policy() });
+    if reserve > 0 {
+        as_(USDC, ZERO, START);
+        let _ = vault.ft_on_transfer(acc(ALICE), U128(reserve), String::new());
+    }
+    vault
+}
+
+fn as_poker(deposit: NearToken, now: u64, gas: u64, block: u64) {
+    testing_env!(context(POKER, deposit, now).prepaid_gas(Gas::from_tgas(gas)).block_height(block).build());
+}
+
+fn poke_refusal(vault: &mut Vault, deposit: NearToken, now: u64, gas: u64, block: u64, mirror: Option<u8>) -> Option<String> {
+    as_poker(deposit, now, gas, block);
+    refusal(|| drop(vault.poke(acc(ALICE), mirror)))
+}
+
+#[test]
+fn a_poke_that_passes_is_recorded_and_logged() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    assert_eq!(poke_refusal(&mut vault, POKE_DEPOSIT, START + MINUTE_NS, 300, 100, None), None);
+    let pending = vault.get_pending_poke(acc(ALICE)).unwrap();
+    assert_eq!(pending["caller"], POKER);
+    assert_eq!(pending["nonce"], "0");
+    let poke = events().into_iter().find(|e| e["event"] == "poke").unwrap();
+    assert_eq!(poke["data"][0]["max_amount"], "10000000");
+}
+
+#[test]
+fn every_poke_refusal_has_its_code() {
+    let now = START + MINUTE_NS;
+    // Under the mocked chain `env::panic_str` arrives wrapped as `…panic_msg: "CODE: …"`.
+    let code = |r: Option<String>| {
+        let message = r.unwrap_or_default();
+        let message = message.split("panic_msg: \"").nth(1).unwrap_or(&message).to_string();
+        message.split(':').next().unwrap_or_default().to_string()
+    };
+
+    // A v1 vault can't be poked at all.
+    let mut v1 = vault_with(10 * USDC_1);
+    assert_eq!(code(poke_refusal(&mut v1, POKE_DEPOSIT, now, 300, 100, None)), "NOT_POKEABLE");
+
+    let mut vault = pokeable(10 * USDC_1, true);
+    assert_eq!(code(poke_refusal(&mut vault, POKE_DEPOSIT, now, 300, 100, Some(1))), "BAD_MIRROR");
+    assert_eq!(code(poke_refusal(&mut vault, NearToken::from_millinear(29), now, 300, 100, None)), "DEPOSIT_TOO_SMALL");
+    assert_eq!(code(poke_refusal(&mut vault, POKE_DEPOSIT, now, 299, 100, None)), "NOT_ENOUGH_GAS");
+
+    as_poker(POKE_DEPOSIT, now, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    assert_eq!(code(poke_refusal(&mut vault, POKE_DEPOSIT, now + 40 * SEC_NS, 300, 300, None)), "POKE_IN_FLIGHT");
+    // 400 blocks later the pending poke counts as gone; within 30 s of the last one it's still too soon.
+    let mut quick = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, now, 300, 100);
+    let _ = quick.poke(acc(ALICE), None);
+    assert_eq!(code(poke_refusal(&mut quick, POKE_DEPOSIT, now + 10 * SEC_NS, 300, 600, None)), "POKE_TOO_SOON");
+    assert_eq!(poke_refusal(&mut quick, POKE_DEPOSIT, now + 31 * SEC_NS, 300, 600, None), None);
+
+    let mut off = pokeable(10 * USDC_1, false);
+    assert_eq!(code(poke_refusal(&mut off, POKE_DEPOSIT, now, 300, 100, None)), "NOT_OPTED_IN");
+
+    let mut paused = pokeable(10 * USDC_1, true);
+    as_(ALICE, ZERO, START);
+    paused.pause();
+    assert_eq!(code(poke_refusal(&mut paused, POKE_DEPOSIT, now, 300, 100, None)), "PAUSED");
+
+    let mut poor = pokeable(USDC_1, true);
+    assert_eq!(code(poke_refusal(&mut poor, POKE_DEPOSIT, now, 300, 100, None)), "INSUFFICIENT_RESERVE");
+
+    let mut nobody = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, now, 300, 100);
+    assert_eq!(code(refusal(|| drop(nobody.poke(acc(ATTACKER), None)))), "NO_POLICY");
+
+    // After a rescue: the cooldown, then the daily cap.
+    let mut busy = pokeable(100 * USDC_1, true);
+    rescue(&mut busy, START, 25 * USDC_1, "c3-a");
+    assert_eq!(code(poke_refusal(&mut busy, POKE_DEPOSIT, START + 60 * SEC_NS, 300, 100, None)), "COOLDOWN");
+    rescue(&mut busy, START + 3 * MINUTE_NS, 24 * USDC_1, "c3-b");
+    assert_eq!(code(poke_refusal(&mut busy, POKE_DEPOSIT, START + 6 * MINUTE_NS, 300, 100, None)), "OVER_DAILY");
+}
+
+#[test]
+fn the_programs_input_comes_from_chain_state_only() {
+    let input = poke::program_input(&acc(ALICE), &HL.to_ascii_lowercase(), program::HL_API_TESTNET, 1.5, 2.0, 25 * USDC_1, &acc(USDC));
+    let value: Value = near_sdk::serde_json::from_str(&input).unwrap();
+    assert_eq!(
+        value,
+        json!({
+            "v": 1, "user": ALICE, "hl_address": HL.to_ascii_lowercase(), "hl_api": "https://api.hyperliquid-testnet.xyz",
+            "trigger": "1.5", "target": "2", "max_amount": "25000000", "min_amount": "2000000",
+            "origin_asset": "nep141:usdc.near", "destination_asset": quote::HYPERLIQUID_USDC, "refund_to": ALICE,
+        })
+    );
+}
+
+#[test]
+fn outlayer_gets_the_pinned_program_and_the_poker_as_payer() {
+    let args = poke::request_args(&testnet_setup(), 0, "{}", &acc(POKER));
+    assert_eq!(args["source"]["WasmUrl"]["hash"], "4a4299fb21fafdfe7a70518bc3f3e41bbe73dab1f63ee90e4d4aeffb3320209b");
+    assert_eq!(args["source"]["WasmUrl"]["build_target"], "wasm32-wasip2");
+    assert_eq!(args["resource_limits"], json!({ "max_instructions": 2_000_000_000u64, "max_memory_mb": 128, "max_execution_seconds": 30 }));
+    assert_eq!(args["secrets_ref"], json!({ "account_id": "lifeline-team.testnet", "profile": "stand-in" }));
+    assert_eq!(args["response_format"], "Json");
+    assert_eq!(args["payer_account_id"], POKER);
+}
+
+#[test]
+fn the_max_amount_is_the_least_of_the_cap_whats_left_today_and_the_reserve() {
+    let mut vault = pokeable(7 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    let poke = events().into_iter().find(|e| e["event"] == "poke").unwrap();
+    assert_eq!(poke["data"][0]["max_amount"], "7000000");
+}
+
+#[test]
+fn settling_clears_the_pending_poke_and_ignores_an_unknown_one() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(PromiseResult::Successful(b"null".to_vec()), START + MINUTE_NS);
+    assert!(!vault.on_health_result(acc(ALICE), 7));
+    assert!(vault.get_pending_poke(acc(ALICE)).is_some());
+    assert!(!vault.on_health_result(acc(ALICE), 0));
+    assert_eq!(vault.get_pending_poke(acc(ALICE)), None);
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+}

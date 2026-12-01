@@ -14,6 +14,7 @@ use near_sdk::{
 };
 use std::collections::BTreeMap;
 
+pub mod poke;
 pub mod program;
 pub mod quote;
 #[cfg(test)]
@@ -30,7 +31,7 @@ pub const TRIGGER_RANGE: (f64, f64) = (1.2, 2.5);
 pub const TARGET_MAX: f64 = 4.0;
 pub const COOLDOWN_RANGE: (u32, u32) = (30, 3_600);
 
-const SEC_NS: u64 = 1_000_000_000;
+pub(crate) const SEC_NS: u64 = 1_000_000_000;
 const DAY_NS: u64 = 24 * 60 * 60 * SEC_NS;
 /// The most rescues a user can have in 24 hours, so the check that reads them stays cheap.
 pub const MAX_WINDOW_SCAN: u32 = 200;
@@ -672,7 +673,7 @@ fn transfer_succeeded() -> bool {
 }
 
 /// A NEP-297 event: `EVENT_JSON:{"standard":"lifeline","version":"1.0.0","event":…,"data":[…]}`.
-fn emit(event: &str, data: Value) {
+pub(crate) fn emit(event: &str, data: Value) {
     let body = json!({ "standard": "lifeline", "version": "1.0.0", "event": event, "data": [data] });
     env::log_str(&format!("EVENT_JSON:{body}"));
 }
