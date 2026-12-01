@@ -1187,3 +1187,27 @@ fn settling_clears_the_pending_poke_and_ignores_an_unknown_one() {
     assert_eq!(vault.get_pending_poke(acc(ALICE)), None);
     assert_eq!(reserve(&vault), 10 * USDC_1);
 }
+
+#[test]
+fn when_outlayer_refuses_the_poker_gets_the_whole_deposit_back() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(PromiseResult::Failed, START + MINUTE_NS);
+    assert!(!vault.on_health_result(acc(ALICE), 0));
+    let refused = events().into_iter().find(|e| e["event"] == "poke_refused_by_outlayer").unwrap();
+    assert_eq!(refused["data"][0]["refunded"], POKE_DEPOSIT.as_yoctonear().to_string());
+    assert_eq!(refused["data"][0]["caller"], POKER);
+    assert_eq!(vault.get_pending_poke(acc(ALICE)), None);
+}
+
+#[test]
+fn when_outlayer_answers_only_the_held_part_comes_back() {
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, START + MINUTE_NS, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    callback(PromiseResult::Successful(b"null".to_vec()), START + MINUTE_NS);
+    assert!(!vault.on_health_result(acc(ALICE), 0));
+    let settled = events().into_iter().find(|e| e["event"] == "poke_settled").unwrap();
+    assert_eq!(settled["data"][0]["refunded"], poke::POKE_HELD.as_yoctonear().to_string());
+}

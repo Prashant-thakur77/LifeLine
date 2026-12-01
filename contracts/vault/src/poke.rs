@@ -38,6 +38,9 @@ pub struct Pending {
     pub nonce: u64,
     pub at_block: u64,
     pub held: u128,
+    /// What went on to OutLayer. If OutLayer refuses the request, NEAR returns it to the
+    /// vault, and the callback sends it back to the poker.
+    pub forwarded: u128,
 }
 
 fn state_key(user: &AccountId) -> Vec<u8> {
@@ -156,19 +159,22 @@ impl Vault {
         let nonce = state.next_nonce;
         state.next_nonce += 1;
         state.last_at_ns = now;
-        state.pending = Some(Pending { caller: caller.clone(), nonce, at_block: env::block_height(), held: POKE_HELD.as_yoctonear() });
+        let forwarded = attached.saturating_sub(POKE_HELD);
+        state.pending = Some(Pending { caller: caller.clone(), nonce, at_block: env::block_height(), held: POKE_HELD.as_yoctonear(), forwarded: forwarded.as_yoctonear() });
         save_state(&user, &state);
 
         let input = program_input(&user, &policy.hl_address, &setup.hl_api, policy.trigger, policy.target, max_amount, &token);
         emit("poke", json!({ "user": user, "caller": caller, "nonce": nonce.to_string(), "max_amount": U128(max_amount) }));
         let args = near_sdk::serde_json::to_vec(&request_args(&setup, mirror, &input, &caller)).unwrap_or_default();
         Promise::new(setup.outlayer)
-            .function_call_weight("request_execution".to_string(), args, attached.saturating_sub(POKE_HELD), Gas::from_gas(0), GasWeight(1))
+            .function_call_weight("request_execution".to_string(), args, forwarded, Gas::from_gas(0), GasWeight(1))
             .then(Self::ext(env::current_account_id()).with_static_gas(GAS_ON_HEALTH_RESULT).on_health_result(user, nonce))
     }
 
     /// Settles a poke. In this version it never rescues: it clears the pending poke and
-    /// refunds what the vault held. Reading the answer and running the v1 rescue rules is C4.
+    /// refunds what the vault held, plus the whole forwarded deposit if OutLayer refused the
+    /// request (then NEAR returns it to the vault). Reading the answer and running the v1
+    /// rescue rules is C4.
     #[private]
     pub fn on_health_result(&mut self, user: AccountId, nonce: u64) -> bool {
         let mut state = load_state(&user);
@@ -178,8 +184,11 @@ impl Vault {
         };
         state.pending = None;
         save_state(&user, &state);
-        Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(pending.held)).detach();
-        emit("poke_settled", json!({ "user": user, "nonce": nonce.to_string(), "caller": pending.caller }));
+        let refused = env::promise_results_count() != 1 || matches!(env::promise_result_checked(0, 0), Err(near_sdk::PromiseError::Failed));
+        let refund = pending.held + if refused { pending.forwarded } else { 0 };
+        Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(refund)).detach();
+        let event = if refused { "poke_refused_by_outlayer" } else { "poke_settled" };
+        emit(event, json!({ "user": user, "nonce": nonce.to_string(), "caller": pending.caller, "refunded": U128(refund) }));
         false
     }
 
