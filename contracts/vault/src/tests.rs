@@ -952,3 +952,49 @@ fn check_rescue_without_a_caller_judges_everything_but_the_keeper() {
         Some("RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address")
     );
 }
+
+// ---- C2: the v2-beta init arguments ----
+
+fn poke_setup() -> program::PokeSetup {
+    let sha256 = "4a4299fb21fafdfe7a70518bc3f3e41bbe73dab1f63ee90e4d4aeffb3320209b".to_string();
+    program::PokeSetup {
+        outlayer: acc("outlayer.testnet"),
+        program: program::Program {
+            urls: vec![format!("https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/{sha256}.wasm")],
+            sha256,
+            build_target: program::BUILD_TARGET.into(),
+        },
+        limits: program::Limits { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
+        hl_api: program::HL_API_TESTNET.into(),
+        secrets_ref: Some(program::SecretsRef { account_id: acc("lifeline-team.testnet"), profile: "stand-in".into() }),
+        poke_min_deposit: U128(30_000_000_000_000_000_000_000),
+    }
+}
+
+#[test]
+fn a_v2_vault_keeps_its_program_and_still_works_as_v1() {
+    fresh_chain();
+    let mut vault = Vault::new_with_program(vec![acc(USDC)], test_signer_key(), poke_setup());
+    assert_eq!(vault.get_program(), Some(poke_setup()));
+    assert_eq!(vault.get_config().tokens, vec![acc(USDC)]);
+    as_(ALICE, REGISTRATION_DEPOSIT, START);
+    vault.set_policy(policy());
+    as_(USDC, ZERO, START);
+    let _ = vault.ft_on_transfer(acc(ALICE), U128(10 * USDC_1), String::new());
+    rescue(&mut vault, START + MINUTE_NS, 3 * USDC_1, "v2-r1");
+    assert_eq!(reserve(&vault), 7 * USDC_1);
+}
+
+#[test]
+fn a_v1_vault_has_no_program() {
+    assert_eq!(vault_with(0).get_program(), None);
+}
+
+#[test]
+fn a_bad_setup_is_refused_at_init() {
+    fresh_chain();
+    let bad = program::PokeSetup { hl_api: "https://attacker.example".into(), ..poke_setup() };
+    let why = refusal(|| drop(Vault::new_with_program(vec![acc(USDC)], test_signer_key(), bad)));
+    let why = why.unwrap_or_default();
+    assert!(why.contains("BAD_SETUP: hl_api must be"), "{why}");
+}
