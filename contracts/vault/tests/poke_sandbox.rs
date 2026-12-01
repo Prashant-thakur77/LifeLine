@@ -231,3 +231,86 @@ async fn a_failed_run_moves_nothing() -> anyhow::Result<()> {
     assert!(pending.is_none());
     Ok(())
 }
+
+// ---- C6: forged answers, refused by the v1 rules on chain ----
+
+const ATTACKER_HL: &str = "0x9999999999999999999999999999999999999999";
+
+/// Pokes with `answer` and returns the code `on_health_result` logged, and the reserve after.
+async fn refused_with(s: &Setup, answer: &Value) -> anyhow::Result<(String, u128)> {
+    s.set_answer(answer, false).await?;
+    let result = s.poke().await?;
+    assert!(result.is_success(), "a refused answer still settles the poke: {:?}", result.failures());
+    assert!(event(&result, "rescue").is_none(), "no rescue may be sent");
+    let refusal = event(&result, "poke_rescue_refused").or_else(|| event(&result, "poke_answer_rejected")).expect("a refusal");
+    let data = &refusal["data"][0];
+    let code = data["code"].as_str().or(data["reason"].as_str()).unwrap_or_default().to_string();
+    Ok((code, s.reserve().await?))
+}
+
+#[tokio::test]
+async fn a_forged_answer_that_pays_someone_else_is_refused() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    // The attacker's Hyperliquid address as recipient, in the answer and in the signed quote.
+    let (mut answer, _) = s.answer("100", "80", 3 * USDC_1).await?;
+    let quote = answer["rescue"]["quote"].as_str().unwrap().replace(HL, ATTACKER_HL);
+    answer["rescue"]["quote"] = json!(quote);
+    answer["rescue"]["signature"] = json!(sign(&quote));
+    answer["rescue"]["recipient"] = json!(ATTACKER_HL);
+    assert_eq!(refused_with(&s, &answer).await?, ("RECIPIENT_MISMATCH".to_string(), 30 * USDC_1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_genuine_quote_redirected_to_another_account_is_refused() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let (mut answer, _) = s.answer("100", "80", 3 * USDC_1).await?;
+    answer["rescue"]["deposit_address"] = json!(s.poker.id());
+    assert_eq!(refused_with(&s, &answer).await?.0, "BAD_QUOTE");
+    assert_eq!(s.balance(s.poker.id().as_str()).await?, 0);
+    assert_eq!(s.reserve().await?, 30 * USDC_1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_quote_the_vaults_key_didnt_sign_is_refused() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let (mut answer, _) = s.answer("100", "80", 3 * USDC_1).await?;
+    let other = SigningKey::from_bytes(&[9u8; 32]);
+    let quote = answer["rescue"]["quote"].as_str().unwrap().to_string();
+    let message = bs58::encode(Sha256::digest(quote.as_bytes())).into_string();
+    answer["rescue"]["signature"] = json!(format!("ed25519:{}", bs58::encode(other.sign(message.as_bytes()).to_bytes()).into_string()));
+    assert_eq!(refused_with(&s, &answer).await?, ("BAD_QUOTE".to_string(), 30 * USDC_1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_for_another_user_is_refused() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let (mut answer, _) = s.answer("100", "80", 3 * USDC_1).await?;
+    answer["user"] = json!(s.poker.id());
+    assert_eq!(refused_with(&s, &answer).await?, ("WRONG_USER".to_string(), 30 * USDC_1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_deposit_address_is_paid_once_even_through_pokes() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let (answer, deposit) = s.answer("100", "80", 3 * USDC_1).await?;
+    s.set_answer(&answer, false).await?;
+    assert!(event(&s.poke().await?, "rescue").is_some());
+    assert_eq!(s.balance(&deposit).await?, 3 * USDC_1);
+    // Past the 120 s cooldown, a fresh answer that names the same deposit address.
+    let start = s.now_ms().await?;
+    while s.now_ms().await? < start + 130_000 {
+        s.worker.fast_forward(500).await?;
+    }
+    let (mut again, _) = s.answer("100", "80", 3 * USDC_1).await?;
+    let quote = again["rescue"]["quote"].as_str().unwrap().replace(again["rescue"]["deposit_address"].as_str().unwrap(), &deposit);
+    again["rescue"]["quote"] = json!(quote);
+    again["rescue"]["signature"] = json!(sign(&quote));
+    again["rescue"]["deposit_address"] = json!(deposit);
+    assert_eq!(refused_with(&s, &again).await?, ("DEPOSIT_REUSED".to_string(), 27 * USDC_1));
+    assert_eq!(s.balance(&deposit).await?, 3 * USDC_1);
+    Ok(())
+}
