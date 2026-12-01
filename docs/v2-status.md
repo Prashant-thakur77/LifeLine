@@ -28,6 +28,12 @@ Agreed by Soham and Prashant on 1 December 2026. It applies to every v2-beta ste
 | A7 | Reproducible build: `programs/health-check/build-reproducible.sh`. Three clean builds gave the same 564,132 bytes, SHA-256 `c53420f90fa6ac055c8e5d360c9291d783812ab1b9c956fc4f7f4806e58759bc` | merged, #63 |
 | B0 | The two fixes before any testnet run: the fee's dry quote prices mainnet USDC (refunding `wrap.near` in testnet mode), and the Hyperliquid API comes from the input (`hl_api`). New build: 564,970 bytes, SHA-256 `86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a`, the same on two clean builds | merged, #66 |
 
+### On OutLayer testnet: B1–B6
+
+| Step | What | State |
+| --- | --- | --- |
+| B1 | The B0 build uploaded to FastFS, 1 December 2026: built with `build-reproducible.sh` from `d9d98ed` (564,970 bytes, SHA-256 `86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a`, the B0 hash), sent from `lifeline-team.testnet` in transaction [`Hp9FJ4NQ…`](https://testnet.nearblocks.io/txns/Hp9FJ4NQEBUgDYNe1yQGURbt1D1PfRYck4BpGRdM6zKJ), and fetched back byte for byte from **https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/86401636d24561ea7707a3fb6bfd3e8af510fc2b40d828ef3e9a9e2d7b9eb50a.wasm**. The transaction is the one `outlayer upload` sends (a call to `outlayer.testnet`'s `__fastdata_fastfs` with the file in its Borsh arguments and 1 Ggas, which fails on purpose; FastFS indexes the arguments), sent with the NEAR CLI so the key never left its keychain. It cost 0.00294 testnet NEAR | done |
+
 The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test --offline`, clippy on native and `wasm32-wasip2`), approved by you and added in #60.
 
 ### Pull requests since the design
