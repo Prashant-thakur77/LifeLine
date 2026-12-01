@@ -293,100 +293,12 @@ impl Vault {
         signature: String,
     ) -> Promise {
         require!(env::prepaid_gas() >= MIN_RESCUE_GAS, "attach at least 60 Tgas, so a failed transfer can be refunded");
-        let (policy, paused, count) = match self.accounts.get(&user) {
-            Some(account) => (account.policy.clone(), account.paused, account.rescue_count),
-            None => env::panic_str("NO_POLICY: this user has no policy"),
-        };
-        require!(env::predecessor_account_id() == policy.keeper, "NOT_KEEPER: only the keeper this user chose can rescue");
-        require!(!paused, "PAUSED: this user has paused rescues");
-        require!(token == self.tokens[0], "UNKNOWN_TOKEN: rescues pay in the vault's first token only");
-        require!(
-            recipient.to_ascii_lowercase() == policy.hl_address,
-            "RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address"
-        );
-        require!(amount.0 > 0, "the amount must be above 0");
-        require!(amount.0 <= policy.max_per_rescue, "OVER_PER_RESCUE: over this user's limit per rescue");
-        require!(
-            !quote_id.is_empty() && quote_id.len() <= MAX_QUOTE_ID_LEN,
-            "BAD_QUOTE_ID: the quote id must be 1 to 128 characters"
-        );
-        require!(!self.used_deposits.contains(&deposit_address), "DEPOSIT_REUSED: this deposit address was already paid");
-        require!(quote.len() <= MAX_QUOTE_LEN, "BAD_QUOTE: the quote is too long");
-        require!(quote::is_signed(&quote, &signature, &self.quote_signer), "BAD_QUOTE: 1Click didn't sign this quote");
-        let expected = quote::Expected {
-            user: user.as_str(),
-            token: token.as_str(),
-            amount: amount.0,
-            deposit_address: deposit_address.as_str(),
-            hl_address: &policy.hl_address,
-            now_ms: env::block_timestamp_ms(),
-        };
-        if let Err(problems) = quote::check(&quote, &expected) {
-            env::panic_str(&format!("BAD_QUOTE: {problems}"));
+        let request = RescueRequest { user, token, amount, deposit_address, recipient, quote_id, quote, signature };
+        match self.check_rescue(&request, Some(&env::predecessor_account_id())) {
+            Ok(approved) => self.send_rescue(request, approved),
+            Err(refusal) => env::panic_str(&refusal),
         }
-
-        let now = env::block_timestamp();
-        let (spent, last_at) = self.window(&user, count, now);
-        let total = spent.checked_add(amount.0).unwrap_or(u128::MAX);
-        require!(total <= policy.max_per_day, "OVER_DAILY: over this user's limit per 24 hours");
-        if let Some(last) = last_at {
-            require!(
-                now.saturating_sub(last) >= u64::from(policy.cooldown_sec) * SEC_NS,
-                "COOLDOWN: the last rescue was too recent"
-            );
-        }
-        let reserve_key = (user.clone(), token.clone());
-        let balance = self.reserve_of(&reserve_key);
-        require!(balance >= amount.0, "INSUFFICIENT_RESERVE: the reserve holds less than that");
-
-        // Every change happens before the transfer is sent; the callback undoes them if it fails.
-        self.reserves.insert(reserve_key, balance - amount.0);
-        self.rescues.insert(
-            (user.clone(), count),
-            Rescue {
-                token: token.clone(),
-                amount: amount.0,
-                at: now,
-                quote_id: quote_id.clone(),
-                deposit_address: deposit_address.clone(),
-                recipient: policy.hl_address.clone(),
-                refunded: false,
-            },
-        );
-        if let Some(account) = self.accounts.get_mut(&user) {
-            account.rescue_count = count + 1;
-        }
-        self.used_deposits.insert(deposit_address.clone());
-        emit(
-            "rescue",
-            json!({
-                "user": user,
-                "token": token,
-                "amount": amount,
-                "recipient": policy.hl_address,
-                "quote_id": quote_id,
-                "deposit_address": deposit_address,
-                // quote_id is only the keeper's label; this hash ties the rescue to what 1Click signed.
-                "quote_hash": quote::signed_message(&quote),
-            }),
-        );
-
-        // A 1Click deposit address is a fresh account the token doesn't know yet, and a
-        // transfer to an unregistered account fails. Registering an account that already
-        // exists costs nothing: the token refunds the deposit.
-        ext_token::ext(token.clone())
-            .with_attached_deposit(TOKEN_STORAGE_DEPOSIT)
-            .with_static_gas(GAS_STORAGE_DEPOSIT)
-            .storage_deposit(Some(deposit_address.clone()), Some(true))
-            .then(
-                ext_token::ext(token)
-                    .with_attached_deposit(ONE_YOCTO)
-                    .with_static_gas(GAS_FT_TRANSFER)
-                    .ft_transfer(deposit_address, amount, Some(format!("Lifeline rescue {quote_id}"))),
-            )
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_rescue_transfer(user, count))
     }
-
     #[private]
     pub fn on_rescue_transfer(&mut self, user: AccountId, index: u32) -> bool {
         if transfer_succeeded() {
@@ -493,6 +405,126 @@ impl Vault {
 }
 
 impl Vault {
+    /// Every rule a rescue must pass, in the order `rescue` has always checked them. It
+    /// changes nothing and never panics: a refusal comes back as the message `rescue` panics
+    /// with. `keeper` is the caller to hold to the policy's keeper, or `None` when the caller
+    /// isn't what's being judged.
+    pub(crate) fn check_rescue(&self, r: &RescueRequest, keeper: Option<&AccountId>) -> Result<Approved, String> {
+        let refuse = |message: &str| Err(message.to_string());
+        let (policy, paused, count) = match self.accounts.get(&r.user) {
+            Some(account) => (account.policy.clone(), account.paused, account.rescue_count),
+            None => return refuse("NO_POLICY: this user has no policy"),
+        };
+        if keeper.is_some_and(|caller| *caller != policy.keeper) {
+            return refuse("NOT_KEEPER: only the keeper this user chose can rescue");
+        }
+        if paused {
+            return refuse("PAUSED: this user has paused rescues");
+        }
+        if r.token != self.tokens[0] {
+            return refuse("UNKNOWN_TOKEN: rescues pay in the vault's first token only");
+        }
+        if r.recipient.to_ascii_lowercase() != policy.hl_address {
+            return refuse("RECIPIENT_MISMATCH: the recipient isn't this user's Hyperliquid address");
+        }
+        if r.amount.0 == 0 {
+            return refuse("the amount must be above 0");
+        }
+        if r.amount.0 > policy.max_per_rescue {
+            return refuse("OVER_PER_RESCUE: over this user's limit per rescue");
+        }
+        if r.quote_id.is_empty() || r.quote_id.len() > MAX_QUOTE_ID_LEN {
+            return refuse("BAD_QUOTE_ID: the quote id must be 1 to 128 characters");
+        }
+        if self.used_deposits.contains(&r.deposit_address) {
+            return refuse("DEPOSIT_REUSED: this deposit address was already paid");
+        }
+        if r.quote.len() > MAX_QUOTE_LEN {
+            return refuse("BAD_QUOTE: the quote is too long");
+        }
+        if !quote::is_signed(&r.quote, &r.signature, &self.quote_signer) {
+            return refuse("BAD_QUOTE: 1Click didn't sign this quote");
+        }
+        let expected = quote::Expected {
+            user: r.user.as_str(),
+            token: r.token.as_str(),
+            amount: r.amount.0,
+            deposit_address: r.deposit_address.as_str(),
+            hl_address: &policy.hl_address,
+            now_ms: env::block_timestamp_ms(),
+        };
+        if let Err(problems) = quote::check(&r.quote, &expected) {
+            return Err(format!("BAD_QUOTE: {problems}"));
+        }
+
+        let now = env::block_timestamp();
+        let (spent, last_at) = self.window(&r.user, count, now);
+        let total = spent.saturating_add(r.amount.0);
+        if total > policy.max_per_day {
+            return refuse("OVER_DAILY: over this user's limit per 24 hours");
+        }
+        if last_at.is_some_and(|last| now.saturating_sub(last) < u64::from(policy.cooldown_sec) * SEC_NS) {
+            return refuse("COOLDOWN: the last rescue was too recent");
+        }
+        let balance = self.reserve_of(&(r.user.clone(), r.token.clone()));
+        if balance < r.amount.0 {
+            return refuse("INSUFFICIENT_RESERVE: the reserve holds less than that");
+        }
+        Ok(Approved { hl_address: policy.hl_address, count, balance, now })
+    }
+
+    /// Records an approved rescue and sends it. Every change happens before the transfer is
+    /// sent; `on_rescue_transfer` undoes them if it fails.
+    pub(crate) fn send_rescue(&mut self, r: RescueRequest, ok: Approved) -> Promise {
+        let RescueRequest { user, token, amount, deposit_address, quote_id, quote, .. } = r;
+        let Approved { hl_address, count, balance, now } = ok;
+        self.reserves.insert((user.clone(), token.clone()), balance - amount.0);
+        self.rescues.insert(
+            (user.clone(), count),
+            Rescue {
+                token: token.clone(),
+                amount: amount.0,
+                at: now,
+                quote_id: quote_id.clone(),
+                deposit_address: deposit_address.clone(),
+                recipient: hl_address.clone(),
+                refunded: false,
+            },
+        );
+        if let Some(account) = self.accounts.get_mut(&user) {
+            account.rescue_count = count + 1;
+        }
+        self.used_deposits.insert(deposit_address.clone());
+        emit(
+            "rescue",
+            json!({
+                "user": user,
+                "token": token,
+                "amount": amount,
+                "recipient": hl_address,
+                "quote_id": quote_id,
+                "deposit_address": deposit_address,
+                // quote_id is only the keeper's label; this hash ties the rescue to what 1Click signed.
+                "quote_hash": quote::signed_message(&quote),
+            }),
+        );
+
+        // A 1Click deposit address is a fresh account the token doesn't know yet, and a
+        // transfer to an unregistered account fails. Registering an account that already
+        // exists costs nothing: the token refunds the deposit.
+        ext_token::ext(token.clone())
+            .with_attached_deposit(TOKEN_STORAGE_DEPOSIT)
+            .with_static_gas(GAS_STORAGE_DEPOSIT)
+            .storage_deposit(Some(deposit_address.clone()), Some(true))
+            .then(
+                ext_token::ext(token)
+                    .with_attached_deposit(ONE_YOCTO)
+                    .with_static_gas(GAS_FT_TRANSFER)
+                    .ft_transfer(deposit_address, amount, Some(format!("Lifeline rescue {quote_id}"))),
+            )
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_rescue_transfer(user, count))
+    }
+
     fn reserve_of(&self, key: &(AccountId, AccountId)) -> u128 {
         self.reserves.get(key).copied().unwrap_or(0)
     }
@@ -528,6 +560,26 @@ impl Vault {
         }
         (spent, last_at)
     }
+}
+
+/// A rescue's arguments, as `rescue` takes them.
+pub(crate) struct RescueRequest {
+    pub user: AccountId,
+    pub token: AccountId,
+    pub amount: U128,
+    pub deposit_address: AccountId,
+    pub recipient: String,
+    pub quote_id: String,
+    pub quote: String,
+    pub signature: String,
+}
+
+/// What `check_rescue` read while approving, for `send_rescue` to apply.
+pub(crate) struct Approved {
+    hl_address: String,
+    count: u32,
+    balance: u128,
+    now: u64,
 }
 
 fn validate(policy: PolicyInput) -> StoredPolicy {
