@@ -18,6 +18,7 @@ set -euo pipefail
 # Rust 1.96 imports at most 0.2.6. check-imports.py holds every build to that.
 IMAGE="rust:1.96.0-slim-trixie@sha256:c37af730be4fd8104cbf9aedbd6ab259e51ca2d5437817a0f8680edf66ac6c28"
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 if [ -n "$(git status --porcelain -- programs/health-check)" ]; then
   echo "programs/health-check has uncommitted changes: commit them first, so the build is of a commit" >&2
@@ -36,5 +37,5 @@ git archive --format=tar "HEAD:programs/health-check" |
     base64 -w0 target/wasm32-wasip2/release/health-check.wasm
   ' | base64 -d > "$OUT"
 
-python3 "$(dirname "$0")/check-imports.py" "$OUT"
+python3 "$HERE/check-imports.py" "$OUT"
 sha256sum "$OUT"
