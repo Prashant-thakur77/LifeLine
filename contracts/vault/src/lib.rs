@@ -14,6 +14,7 @@ use near_sdk::{
 };
 use std::collections::BTreeMap;
 
+pub mod program;
 pub mod quote;
 #[cfg(test)]
 mod tests;
@@ -189,6 +190,19 @@ impl Vault {
             used_deposits: LookupSet::new(StorageKey::UsedDeposits),
             users: Vector::new(StorageKey::Users),
         }
+    }
+
+    /// A v2-beta vault: `new`, plus what `poke` hands to OutLayer, checked here and fixed
+    /// for life once the vault's key is deleted (docs/v2-design.md §3.2).
+    #[init]
+    #[private]
+    pub fn new_with_program(tokens: Vec<AccountId>, quote_signer: String, setup: program::PokeSetup) -> Self {
+        if let Err(problem) = setup.check() {
+            env::panic_str(&format!("BAD_SETUP: {problem}"));
+        }
+        let vault = Self::new(tokens, quote_signer);
+        setup.save();
+        vault
     }
 
     /// Saves the caller's policy. The first call registers them and needs 0.05 NEAR for
@@ -391,6 +405,12 @@ impl Vault {
     /// How many rescues the user has had, so a reader can start from the newest.
     pub fn get_rescue_count(&self, user: AccountId) -> u32 {
         self.accounts.get(&user).map_or(0, |account| account.rescue_count)
+    }
+
+    /// What `poke` hands to OutLayer: the pinned program, its limits, the Hyperliquid API and
+    /// the account the request goes to. `None` on a vault made with `new`, which can't be poked.
+    pub fn get_program(&self) -> Option<program::PokeSetup> {
+        program::PokeSetup::load()
     }
 
     pub fn get_config(&self) -> Config {
