@@ -10,6 +10,8 @@ export const V3_KEYLESS_POKE = {
   /** `cargo near build reproducible-wasm` of f3313fc (contracts/vault-intents, #91). */
   codeHash: "AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv",
   keyDeletedTx: "7sXSn9pBZ14pCe9qcQVjfj4jp5KBtfyNf6KyktXeDwn2",
+  /** I10, after the poke: the verifier copy's only key deleted, so nothing under v3d can change. */
+  intentsKeyDeletedTx: "GD9viTeZwu9EKoX7tqdihspFRLhcriRfsuMuSA8sZu7Q",
   intents: "lifeline-intents.testnet",
   /** Mainnet intents.near's code hash: the testnet copy runs its exact bytes. */
   intentsCodeHash: "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk",
@@ -54,7 +56,7 @@ const failedReceipts = (tx: PokeTx) => (tx.receipts_outcome ?? []).filter((o) =>
 export function judgeV3KeylessPoke(
   account: { code_hash?: string },
   keys: AccessKeyInfo[],
-  intents: { code_hash?: string },
+  intents: { code_hash?: string; keys?: AccessKeyInfo[] },
   tx: PokeTx,
   held: string | null,
   deletion: { tx: KeyDeletionTx; height: number | null; pokeHeight: number | null },
@@ -82,6 +84,7 @@ export function judgeV3KeylessPoke(
     ["Last key deleted", `${deleted ? `by ${d?.signer_id ?? "?"} in block ${deletion.height ?? "?"}` : "no DeleteKey"}; the poke is in block ${deletion.pokeHeight ?? "?"}`],
     ["The vault offered", `${String(offered.asset ?? "?")} (${String(offered.max_amount ?? "?")}), then ${fallbacks.map(String).join(", ") || "nothing"}`],
     ["Verifier code hash", `${intents.code_hash ?? "?"}${intents.code_hash === P.intentsCodeHash ? " (mainnet intents.near's)" : ""}`],
+    ["Keys on the verifier copy", intents.keys ? String(intents.keys.length) : "?"],
     ["Poke sent by", `${t?.signer_id ?? "?"}: ${method ?? "?"} on ${t?.receiver_id ?? "?"} for ${String(args.user ?? "?")}`],
     ["Program OutLayer ran", completed?.code_source?.WasmUrl?.hash ?? "?"],
     ["Rescue", `${String(rescue.amount ?? "?")} of ${String(rescue.asset ?? "?")}, via ${String(rescue.via ?? "?")}`],
@@ -97,6 +100,7 @@ export function judgeV3KeylessPoke(
     return fail("The record doesn't show the vault's last key deleted before the poke.");
   }
   if (intents.code_hash !== P.intentsCodeHash) return fail("The testnet verifier doesn't run mainnet intents.near's code.");
+  if (intents.keys === undefined || intents.keys.length !== 0) return fail(`The testnet verifier copy shows ${intents.keys?.length ?? "an unknown number of"} key${intents.keys?.length === 1 ? "" : "s"}, so someone could still change it.`);
   if (t?.signer_id !== P.poker || t.receiver_id !== P.vault || method !== "poke" || args.user !== P.user) return fail("That transaction isn't the expected poke of this vault.");
   if (completed?.code_source?.WasmUrl?.hash !== P.program || completed.success !== true || completed.sender_id !== P.poker) {
     return fail("OutLayer didn't complete a run of the pinned program for that poke.");
@@ -111,7 +115,7 @@ export function judgeV3KeylessPoke(
   return {
     verdict: "proven",
     finding:
-      "A v3 vault whose last key was deleted before the poke paid a rescue that a stranger started, and the money never left NEAR Intents. An account made for this, with no role in the vault, poked it; the vault offered the sliver of wNEAR the user ordered first, with USDC after it; OutLayer ran exactly the pinned program, which answered in USDC; the vault checked the answer and every rule itself; and the verifier, running mainnet intents.near's exact code, moved the test USDC from the vault to the quote's deposit address. On testnet the quote comes from the team's stand-in for 1Click, which has no testnet, the trigger is set above that account's health on purpose, and the verifier copy still has its own key.",
+      "A v3 vault whose last key was deleted before the poke paid a rescue that a stranger started, and the money never left NEAR Intents. An account made for this, with no role in the vault, poked it; the vault offered the sliver of wNEAR the user ordered first, with USDC after it; OutLayer ran exactly the pinned program, which answered in USDC; the vault checked the answer and every rule itself; and the verifier, running mainnet intents.near's exact code, moved the test USDC from the vault to the quote's deposit address. On testnet the quote comes from the team's stand-in for 1Click, which has no testnet, the trigger is set above that account's health on purpose. The verifier copy kept its own key until after this poke; it has none now, so neither the vault nor the verifier under it can be changed.",
     facts,
   };
 }

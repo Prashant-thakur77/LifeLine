@@ -364,10 +364,11 @@ function V3KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }
   const rpcUrl = DEPLOYMENTS.find((x) => x.network === "testnet")!.archivalRpcUrl;
   const P = V3_KEYLESS_POKE;
   const outcome = useCheck(async () => {
-    const [account, keys, intents, tx, deletedTx] = await Promise.all([
+    const [account, keys, intents, intentsKeys, tx, deletedTx] = await Promise.all([
       rpc<AccountView>(rpcUrl, calls.account(P.vault)),
       rpc<Keys>(rpcUrl, calls.keys(P.vault)),
       rpc<AccountView>(rpcUrl, calls.account(P.intents)),
+      rpc<Keys>(rpcUrl, calls.keys(P.intents)),
       rpc<PokeTx & { transaction_outcome?: { block_hash?: string } }>(rpcUrl, calls.tx(P.txHash, P.poker)),
       rpc<KeyDeletionTx>(rpcUrl, calls.tx(P.keyDeletedTx, P.vault)),
     ]);
@@ -378,7 +379,7 @@ function V3KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }
       .find((line) => line.includes('"event":"rescue"'));
     const depositAddress = rescue ? (JSON.parse(rescue.slice("EVENT_JSON:".length)) as { data: { deposit_address?: string }[] }).data[0]?.deposit_address : undefined;
     const held = depositAddress ? viewResult<string>(await rpc<ViewAnswer>(rpcUrl, calls.view(P.intents, "mt_balance_of", { account_id: depositAddress, token_id: P.asset }))) : null;
-    return judgeV3KeylessPoke(account, keys.keys, intents, tx, held, { tx: deletedTx, height: deletedAt, pokeHeight: pokedAt });
+    return judgeV3KeylessPoke(account, keys.keys, { ...intents, keys: intentsKeys.keys }, tx, held, { tx: deletedTx, height: deletedAt, pokeHeight: pokedAt });
   }, run);
   useEffect(() => onReport("v3:keyless-poke", reported(outcome)));
   return (
@@ -386,10 +387,11 @@ function V3KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }
       claim="A stranger's poke, paid inside NEAR Intents by a keyless vault"
       outcome={outcome}
       rpcUrl={rpcUrl}
-      requests={[calls.account(P.vault), calls.keys(P.vault), calls.account(P.intents), calls.tx(P.txHash, P.poker), calls.tx(P.keyDeletedTx, P.vault)]}
+      requests={[calls.account(P.vault), calls.keys(P.vault), calls.account(P.intents), calls.keys(P.intents), calls.tx(P.txHash, P.poker), calls.tx(P.keyDeletedTx, P.vault)]}
       links={[
         { label: "The poke", href: nearblocksTx(P.txHash, "testnet") },
         { label: "The vault's last key deleted", href: nearblocksTx(P.keyDeletedTx, "testnet") },
+        { label: "The verifier copy's key deleted", href: nearblocksTx(P.intentsKeyDeletedTx, "testnet") },
         { label: "OutLayer's record", href: `${OUTLAYER_API}/attestations/by-request/${P.requestId}` },
       ]}
     />
@@ -851,7 +853,7 @@ export function VerifyView() {
           <h2 id="v3-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
             v3: reserves inside NEAR Intents
           </h2>
-          <span className="text-[13px] text-muted">Added on 2 December 2026. The vault runs on testnet; its payout path is checked on mainnet.</span>
+          <span className="text-[13px] text-muted">Added on 3 December 2026. The vault runs on testnet; its payout path is checked on mainnet.</span>
         </div>
         <p className="mb-5 max-w-3xl text-[14.5px] leading-relaxed text-body">
           v3 keeps every reserve inside the NEAR Intents verifier and pays a rescue with a plain mt_transfer into a 1Click deposit address. On testnet the verifier is a copy of mainnet&apos;s exact intents.near contract, since there is no testnet one. The mainnet card checks a 3 USDC payment made with the vault&apos;s mt_transfer call by a plain account, not the vault, and without the memo the vault adds.

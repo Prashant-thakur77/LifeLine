@@ -28,14 +28,14 @@ const REPO = "https://github.com/Prashant-thakur77/LifeLine";
 export const EDITIONS: Edition[] = [
   {
     tag: "v1.16.0",
-    date: "2026-12-02",
+    date: "2026-12-03",
     published: true,
     where: "Testnet",
     headline: "Reserves held inside NEAR Intents, and the payout path checked on mainnet",
     shipped: [
       "v3 reserves live inside intents.near (on testnet, a copy of mainnet's exact intents.near contract), in USDC or wNEAR.",
       "The payout path, a plain mt_transfer into a 1Click INTENTS deposit address, is proven on mainnet: 3 USDC in, 2.683794 USDC landed on Hyperliquid (research/mainnet/SETTLEMENT.md).",
-      "The testnet v3 vault has no keys left, and a poke from an account with no role made it pay a rescue inside the verifier. A leftover too small to rescue with is passed over for the next asset in your order.",
+      "The testnet v3 vault has no keys left, and a poke from an account with no role made it pay a rescue inside the verifier. Since then the verifier copy under it has no keys either. A leftover too small to rescue with is passed over for the next asset in your order.",
     ],
     means: [
       { who: "Traders", text: "On testnet today, and on mainnet once the v3 vault is deployed there: your reserve can sit inside NEAR Intents, funded from any chain, in wNEAR as well as USDC, and a rescue pays out from there." },

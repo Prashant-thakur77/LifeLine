@@ -10,7 +10,7 @@ describe("the keyless v3 vault's poke (I9)", () => {
   const tx = fixture<PokeTx>("v3d-keyless-poke.json");
   const clone = () => JSON.parse(JSON.stringify(tx)) as PokeTx;
   const vault = { code_hash: V3_KEYLESS_POKE.codeHash };
-  const intents = { code_hash: V3_KEYLESS_POKE.intentsCodeHash };
+  const intents = { code_hash: V3_KEYLESS_POKE.intentsCodeHash, keys: [] };
   const deletedTx = fixture<KeyDeletionTx>("v3d-key-deleted.json");
   /** Blocks 280337092 (the key deleted) and 280337217 (the poke), read from the testnet archive. */
   const order = { tx: deletedTx, height: 280337092, pokeHeight: 280337217 };
@@ -24,6 +24,11 @@ describe("the keyless v3 vault's poke (I9)", () => {
     expect(judged.verdict).toBe("proven");
     expect(judged.facts).toContainEqual(["Program OutLayer ran", V3_KEYLESS_POKE.program]);
     expect(judged.facts).toContainEqual(["Paid inside the verifier", "3000000 from lifeline-v3d.testnet to b07ce23477e86432911f43619ad027292a3f99c828eb517ee87176b3dea4e348"]);
+  });
+
+  it("fails while the verifier copy still has a key, or when its keys can't be read", () => {
+    expect(judgeV3KeylessPoke(vault, [], { ...intents, keys: [key] }, tx, "3000000", order).verdict).toBe("failed");
+    expect(judgeV3KeylessPoke(vault, [], { code_hash: V3_KEYLESS_POKE.intentsCodeHash }, tx, "3000000", order).verdict).toBe("failed");
   });
 
   it("fails a vault with a key, another build, another verifier, or USDC gone from the deposit address", () => {
