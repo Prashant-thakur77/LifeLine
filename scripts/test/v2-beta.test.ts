@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INIT_ARGS, POKE_MIN_DEPOSIT, PROGRAM_SHA256, PROGRAM_URL, SETUP, VAULT, pokeOutcome, vaultEvents } from "../src/v2-beta";
+import { DEPOSIT, HL_ADDRESS, INIT_ARGS, POKE_MIN_DEPOSIT, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USER, VAULT, crossHealth, pokeOutcome, vaultEvents } from "../src/v2-beta";
 
 const ev = (event: string, data: Record<string, unknown>) => ({ executor: VAULT, line: `EVENT_JSON:${JSON.stringify({ standard: "lifeline", version: "1.0.0", event, data: [data] })}` });
 
@@ -33,5 +33,28 @@ describe("v2-beta on testnet", () => {
     expect(pokeOutcome(vaultEvents([ev("poke_answer_rejected", { reason: "NOT_BELOW_TRIGGER" })]))).toBe("poke_answer_rejected: NOT_BELOW_TRIGGER");
     expect(pokeOutcome(vaultEvents([ev("poke_refused_by_outlayer", {})]))).toBe("poke_refused_by_outlayer");
     expect(pokeOutcome(vaultEvents([ev("poke", {})]))).toBe("poked; no settlement in this transaction");
+  });
+
+  it("gives E3's user a policy inside the vault's ranges, with pokes allowed", () => {
+    expect(POLICY.allow_poke).toBe(true);
+    expect(POLICY.hl_address).toBe(HL_ADDRESS);
+    expect(HL_ADDRESS).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(POLICY.trigger).toBeGreaterThanOrEqual(1.2);
+    expect(POLICY.trigger).toBeLessThanOrEqual(2.5);
+    expect(POLICY.warn).toBeGreaterThan(POLICY.trigger);
+    expect(POLICY.warn).toBeLessThanOrEqual(3.0);
+    expect(POLICY.target).toBeGreaterThan(POLICY.trigger);
+    expect(POLICY.target).toBeLessThanOrEqual(4.0);
+    expect(POLICY.cooldown_sec).toBeGreaterThanOrEqual(30);
+    expect(BigInt(POLICY.max_per_rescue)).toBeGreaterThanOrEqual(2_000_000n);
+    expect(BigInt(POLICY.max_per_day)).toBeGreaterThanOrEqual(BigInt(POLICY.max_per_rescue));
+    expect(BigInt(DEPOSIT)).toBeGreaterThanOrEqual(BigInt(POLICY.max_per_rescue) * 2n);
+    expect(POLICY.keeper).not.toBe(VAULT);
+    expect(USER.endsWith(".testnet")).toBe(true);
+  });
+
+  it("reads cross health the way the program does", () => {
+    expect(crossHealth({ crossMarginSummary: { accountValue: "656.37" }, crossMaintenanceMarginUsed: "344.51" })).toBe(656.37 / 344.51);
+    expect(crossHealth({ crossMarginSummary: { accountValue: "10" }, crossMaintenanceMarginUsed: "0" })).toBe(Infinity);
   });
 });
