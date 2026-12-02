@@ -18,3 +18,5 @@ The design is [docs/v3-intents.md](../../docs/v3-intents.md). This vault keeps e
 cargo test --manifest-path contracts/vault-intents/Cargo.toml   # unit tests, then the sandbox tests
 cd contracts/vault-intents && cargo near build non-reproducible-wasm
 ```
+
+The sandbox tests run against the verifier's own compiled contract, which `scripts/intents-wasm.mjs` reads from mainnet `intents.near` and doesn't commit. It is MIT-licensed by NEAR Foundation; its notice is in [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES).

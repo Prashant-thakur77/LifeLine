@@ -2,7 +2,8 @@
 //! `intents.near` runs (v0.4.5), fetched by scripts/intents-wasm.mjs and passed in as
 //! INTENTS_WASM (docs/v3-intents.md §5). Deposits both ways, withdrawals both ways, a rescue
 //! paid inside the verifier, every v1 refusal again on this path, and a poke through the mock
-//! OutLayer (../vault/tests/mock-outlayer).
+//! OutLayer (../vault/tests/mock-outlayer). The verifier is MIT-licensed by NEAR Foundation;
+//! its notice is in THIRD_PARTY_NOTICES at the repo root.
 
 use ed25519_dalek::{Signer, SigningKey};
 use near_sdk::bs58;
