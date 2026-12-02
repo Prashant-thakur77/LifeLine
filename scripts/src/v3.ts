@@ -255,7 +255,9 @@ const STEPS: Record<string, () => Promise<void>> = {
   async poke() {
     const poker = process.argv[3] ?? POKER;
     assertTestnet(RPC, [poker]);
-    const role = pokerRole(poker, POLICY);
+    // The keeper the user named on chain, not this script's copy of the policy.
+    const onChain = (await view(VAULT, "get_policy", { user: USER })) as { keeper?: string } | null;
+    const role = pokerRole(poker, { keeper: onChain?.keeper ?? POLICY.keeper });
     if (role !== null) throw new Error(`the poker must have no role: ${role}`);
     if (!existsSync(join(CREDS, `${poker}.json`))) throw new Error(`no key for ${poker}`);
     const account = new Account(poker, provider, credentialsKey(poker));
