@@ -11,6 +11,11 @@
 //! (`INTENTS` quotes a deposit and refund inside NEAR Intents) and `max_usd`/`min_usd`
 //! (a reserve in another asset, such as wNEAR, sized in dollars and priced by its dry
 //! quote). Without them a run is exactly v2-beta's.
+//!
+//! `fallbacks` lists further assets the user's reserve holds, in the user's order. When
+//! an asset is dust (its whole reserve is worth less than the smallest rescue, or 1Click
+//! says the amount is too low to quote), the run skips it and prices the next one; any
+//! other failure is still `unknown`. Without `fallbacks` a run is as before.
 
 #[cfg(target_os = "wasi")]
 pub mod http;
@@ -82,15 +87,39 @@ struct Input {
     info_url: String,
     trigger: f64,
     target: f64,
+    refund_to: String,
+    /// The rescue quote's `depositType` and `refundType` (absent: ORIGIN_CHAIN).
+    deposit_type: DepositType,
+    /// The assets a rescue may spend, in the user's order: the input's own fields first,
+    /// then `fallbacks`. Never empty.
+    assets: Vec<Asset>,
+}
+
+/// One asset a rescue may spend, and its limits.
+struct Asset {
     max_amount: String,
     min_amount: u128,
     origin_asset: String,
     token: String,
-    refund_to: String,
-    /// The rescue quote's `depositType` and `refundType` (absent: ORIGIN_CHAIN).
-    deposit_type: DepositType,
     /// Present when the origin asset isn't the USD asset (docs/v3-intents.md §4).
     usd: Option<UsdLimits>,
+}
+
+/// The most fallbacks an input may list.
+pub const MAX_FALLBACKS: usize = 4;
+
+/// Why an asset gave no rescue: `Dust` moves on to the next asset, `Fail` is `unknown`.
+#[derive(Debug, PartialEq)]
+enum Miss {
+    Dust(String),
+    Fail(String),
+}
+
+/// 1Click's refusals of an amount too small to quote on this route, checked live on
+/// 2 December 2026: 0.001 wNEAR gave "Amount is too low for bridge, try at least …",
+/// 0.1 wNEAR "Amount is too low for the destination chain", both HTTP 400.
+fn too_low_to_quote(why: &str) -> bool {
+    why.starts_with("HTTP 400: Amount is too low")
 }
 
 /// The dollar limits for a reserve in another asset. `max_amount` is then that asset's
@@ -106,6 +135,26 @@ fn digits(s: &str) -> Option<u128> {
     (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
 }
 
+/// One asset's fields: the input's own, or one entry of `fallbacks`.
+fn parse_asset(input: &Map<String, Value>) -> Result<Asset, &'static str> {
+    let text = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_owned);
+    let max_amount = text("max_amount").filter(|m| digits(m).is_some()).ok_or("the input has no max_amount")?;
+    let min_amount = text("min_amount").as_deref().and_then(digits).ok_or("the input has no min_amount")?;
+    let origin_asset = text("origin_asset").ok_or("the input has no origin_asset")?;
+    let token = origin_asset.strip_prefix("nep141:").filter(|t| !t.is_empty()).ok_or("the origin asset isn't a NEP-141 token")?.to_owned();
+    let usd = match (input.get("max_usd"), input.get("min_usd")) {
+        (None, None) => None,
+        (Some(_), None) => return Err("the input has max_usd without min_usd"),
+        (None, Some(_)) => return Err("the input has min_usd without max_usd"),
+        (Some(max), Some(min)) => {
+            let max = max.as_str().filter(|m| digits(m).is_some()).ok_or("the input's max_usd isn't a digit string")?;
+            let min = min.as_str().and_then(digits).ok_or("the input's min_usd isn't a digit string")?;
+            Some(UsdLimits { max: max.to_owned(), min })
+        }
+    };
+    Ok(Asset { max_amount, min_amount, origin_asset, token, usd })
+}
+
 fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
     let text = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_owned);
     let hl_address = text("hl_address").ok_or("the input has no hl_address")?;
@@ -113,10 +162,7 @@ fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
     let trigger = input.get("trigger").and_then(to_number).filter(|t| *t > 0.0).ok_or("the input has no positive trigger")?;
     let user = text("user").ok_or("the input has no user")?;
     let target = input.get("target").and_then(to_number).filter(|t| *t > trigger).ok_or("the input has no target above the trigger")?;
-    let max_amount = text("max_amount").filter(|m| digits(m).is_some()).ok_or("the input has no max_amount")?;
-    let min_amount = text("min_amount").as_deref().and_then(digits).ok_or("the input has no min_amount")?;
-    let origin_asset = text("origin_asset").ok_or("the input has no origin_asset")?;
-    let token = origin_asset.strip_prefix("nep141:").filter(|t| !t.is_empty()).ok_or("the origin asset isn't a NEP-141 token")?.to_owned();
+    let mut assets = vec![parse_asset(input)?];
     if text("destination_asset").as_deref() != Some(stand_in::DESTINATION_ASSET) {
         return Err("the destination asset isn't Hyperliquid perps USDC");
     }
@@ -128,17 +174,18 @@ fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
         None => DepositType::OriginChain,
         Some(v) => v.as_str().and_then(DepositType::parse).ok_or("the input's deposit_type isn't INTENTS or ORIGIN_CHAIN")?,
     };
-    let usd = match (input.get("max_usd"), input.get("min_usd")) {
-        (None, None) => None,
-        (Some(_), None) => return Err("the input has max_usd without min_usd"),
-        (None, Some(_)) => return Err("the input has min_usd without max_usd"),
-        (Some(max), Some(min)) => {
-            let max = max.as_str().filter(|m| digits(m).is_some()).ok_or("the input's max_usd isn't a digit string")?;
-            let min = min.as_str().and_then(digits).ok_or("the input's min_usd isn't a digit string")?;
-            Some(UsdLimits { max: max.to_owned(), min })
+    if let Some(fallbacks) = input.get("fallbacks") {
+        let list = fallbacks.as_array().filter(|l| l.len() <= MAX_FALLBACKS).ok_or("the input's fallbacks aren't a list of at most 4 assets")?;
+        for entry in list {
+            let fields = entry.as_object().ok_or("a fallback isn't an object")?;
+            let asset = parse_asset(fields).map_err(|_| "a fallback's fields aren't valid")?;
+            if assets.iter().any(|a| a.origin_asset == asset.origin_asset) {
+                return Err("an asset is listed twice");
+            }
+            assets.push(asset);
         }
-    };
-    Ok(Input { user, hl_address, info_url, trigger, target, max_amount, min_amount, origin_asset, token, refund_to, deposit_type, usd })
+    }
+    Ok(Input { user, hl_address, info_url, trigger, target, refund_to, deposit_type, assets })
 }
 
 /// The mainnet asset whose 1Click price stands for `origin_asset`. 1Click lists only
@@ -185,14 +232,14 @@ pub fn stand_in_deposit_address(user: &str, observed_at_ms: u64, amount: u128) -
 }
 
 /// A 1Click ask for this user: their Hyperliquid address, refunding their own account.
-fn ask<'a>(input: &'a Input, amount: &'a str, dry: bool, now_ms: u64) -> Ask<'a> {
-    Ask { amount, recipient: &input.hl_address, refund_to: &input.refund_to, origin_asset: &input.origin_asset, dry, now_ms }
+fn ask<'a>(input: &'a Input, asset: &'a Asset, amount: &'a str, dry: bool, now_ms: u64) -> Ask<'a> {
+    Ask { amount, recipient: &input.hl_address, refund_to: &input.refund_to, origin_asset: &asset.origin_asset, dry, now_ms }
 }
 
 /// The rescue's size for this reading and fee, inside the vault's limits.
-fn sized(input: &Input, s: &Snapshot, withdraw_fee_usd: f64) -> Result<u128, &'static str> {
+fn sized(input: &Input, asset: &Asset, s: &Snapshot, withdraw_fee_usd: f64) -> Result<u128, &'static str> {
     // max_amount is already min(per-rescue cap, what's left today, reserve).
-    sized_within(input, s, withdraw_fee_usd, &input.max_amount, input.min_amount)
+    sized_within(input, s, withdraw_fee_usd, &asset.max_amount, asset.min_amount)
 }
 
 /// The rescue's size in USDC base units, at most `max` and at least `min`.
@@ -217,26 +264,31 @@ fn sized_within(input: &Input, s: &Snapshot, withdraw_fee_usd: f64, max: &str, m
 /// asset's mainnet twin), and turned into that asset's base units: ceil(usd × 100 /
 /// price), at most the reserve. Returns the amount to send and what it is worth at that
 /// price, for the stand-in quote.
-fn priced_rescue(net: &mut dyn Net, input: &Input, usd: &UsdLimits, s: &Snapshot, dry: &Ask, one_click: &VerifyingKey) -> Result<(u128, stand_in::Priced), String> {
+fn priced_rescue(net: &mut dyn Net, input: &Input, asset: &Asset, usd: &UsdLimits, s: &Snapshot, dry: &Ask, one_click: &VerifyingKey) -> Result<(u128, stand_in::Priced), Miss> {
+    let fail = |why: &str| Miss::Fail(why.to_owned());
+    let dust = |why: &str| Miss::Dust(why.to_owned());
     // A first size without the fee, so limits too small fail before any quote.
-    sized_within(input, s, 0.0, &usd.max, usd.min)?;
-    let reserve = digits(&input.max_amount).filter(|r| *r > 0).ok_or("the reserve is empty")?;
+    sized_within(input, s, 0.0, &usd.max, usd.min).map_err(fail)?;
+    let reserve = digits(&asset.max_amount).filter(|r| *r > 0).ok_or_else(|| dust("the reserve is empty"))?;
     // The pricing quote has the rescue's deposit type: 1Click refuses an ORIGIN_CHAIN quote for
     // a token whose refund account isn't registered with it (wNEAR refunding wrap.near).
-    let probe = get_quote_as(net, dry, one_click, input.deposit_type).map_err(|why| format!("the dry quote was refused: {why}"))?;
-    let fee = digits(&probe.withdraw_fee).ok_or("the dry quote's fee can't be read")?;
-    let out = digits(&probe.amount_out).ok_or("the dry quote's price can't be read")?;
+    let probe = get_quote_as(net, dry, one_click, input.deposit_type).map_err(|why| {
+        let miss = if too_low_to_quote(&why) { Miss::Dust } else { Miss::Fail };
+        miss(format!("the dry quote was refused: {why}"))
+    })?;
+    let fee = digits(&probe.withdraw_fee).ok_or_else(|| fail("the dry quote's fee can't be read"))?;
+    let out = digits(&probe.amount_out).ok_or_else(|| fail("the dry quote's price can't be read"))?;
     // 8-decimal Hyperliquid USDC per base unit of the asset, before 1Click's flat fee.
     let price = out.saturating_add(fee) as f64 / reserve as f64;
     if !(price.is_finite() && price > 0.0) {
-        return Err("the dry quote's price can't be read".into());
+        return Err(fail("the dry quote's price can't be read"));
     }
-    let dollars = sized_within(input, s, fee as f64 / HYPERLIQUID_UNITS, &usd.max, usd.min)?;
+    let dollars = sized_within(input, s, fee as f64 / HYPERLIQUID_UNITS, &usd.max, usd.min).map_err(fail)?;
     // The tiny margin keeps float error in `worth` from flooring the value one unit under
     // `dollars` (and so under `min_usd`, when the size sits on that floor).
     let wanted = (dollars as f64 * 100.0 / price * (1.0 + 1e-12)).ceil();
     if !(wanted.is_finite() && wanted >= 1.0) {
-        return Err("the rescue is less than one base unit of this asset".into());
+        return Err(fail("the rescue is less than one base unit of this asset"));
     }
     let mut amount = (wanted as u128).min(reserve);
     let worth = |amount: u128| (amount as f64 * price).floor() as u128;
@@ -245,13 +297,37 @@ fn priced_rescue(net: &mut dyn Net, input: &Input, usd: &UsdLimits, s: &Snapshot
         amount -= 1;
     }
     if amount == 0 || worth(amount) / 100 < usd.min {
-        return Err("the reserve is worth less than the smallest rescue".into());
+        // Dust only when the whole reserve is worth less; otherwise rounding to whole base units
+        // left no amount between the floor and the cap, which another asset can't fix.
+        let why = "the reserve is worth less than the smallest rescue";
+        return Err(if amount == reserve { dust(why) } else { fail(why) });
     }
-    let (Ok(worth), Ok(fee)) = (i128::try_from(worth(amount)), i128::try_from(fee)) else { return Err("the dry quote's price can't be read".into()) };
+    let (Ok(worth), Ok(fee)) = (i128::try_from(worth(amount)), i128::try_from(fee)) else { return Err(fail("the dry quote's price can't be read")) };
     if worth <= fee {
-        return Err("the rescue is worth less than 1Click's fee".into());
+        return Err(dust("the rescue is worth less than 1Click's fee"));
     }
     Ok((amount, stand_in::Priced { amount_out: worth - fee, withdraw_fee: fee }))
+}
+
+/// One asset's rescue size, and for an asset priced in dollars its price, or why it has none.
+#[allow(clippy::too_many_arguments)]
+fn size_asset(net: &mut dyn Net, input: &Input, asset: &Asset, twin: Option<&str>, s: &Snapshot, env: &Env, fee_refund_to: &str, one_click: &VerifyingKey) -> Result<(u128, Option<stand_in::Priced>), Miss> {
+    match (&asset.usd, twin) {
+        // Another asset: one dry quote for its whole reserve gives its price and the fee.
+        (Some(usd), Some(twin)) => {
+            let dry = Ask { amount: &asset.max_amount, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: twin, dry: true, now_ms: env.now_ms };
+            priced_rescue(net, input, asset, usd, s, &dry, one_click).map(|(amount, priced)| (amount, Some(priced)))
+        }
+        _ => {
+            let fail = |why: &str| Miss::Fail(why.to_owned());
+            let draft = sized(input, asset, s, 0.0).map_err(fail)?;
+            let draft_text = draft.to_string();
+            let fee_ask = Ask { amount: &draft_text, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: FEE_QUOTE_ASSET, dry: true, now_ms: env.now_ms };
+            let probe = get_quote(net, &fee_ask, one_click).map_err(|why| Miss::Fail(format!("the dry quote was refused: {why}")))?;
+            let fee = to_number(&json!(probe.withdraw_fee)).ok_or_else(|| fail("the dry quote's fee can't be read"))?;
+            sized(input, asset, s, fee / HYPERLIQUID_UNITS).map(|amount| (amount, None)).map_err(fail)
+        }
+    }
 }
 
 /// The program's answer to one run (docs/v2-design.md §3.5). Every 1Click quote is
@@ -286,14 +362,17 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     if env.stand_in_key.is_none() && input.info_url != format!("{}/info", read::HL_MAINNET) {
         return finish(base, "unknown", "a live 1Click quote pays Hyperliquid mainnet, not the API this vault names");
     }
-    // An asset priced in dollars needs a mainnet price, known before any request.
-    let twin = match &input.usd {
-        None => None,
-        Some(_) => match price_twin(&input.origin_asset, env.stand_in_key.is_some()) {
-            Some(twin) => Some(twin.to_owned()),
-            None => return finish(base, "unknown", "no mainnet price for this testnet asset"),
-        },
-    };
+    // An asset priced in dollars needs a mainnet price: for the first asset, known before any
+    // request; a fallback without one fails only if the run reaches it.
+    const NO_TWIN: &str = "no mainnet price for this testnet asset";
+    let twins: Vec<Option<Option<String>>> = input
+        .assets
+        .iter()
+        .map(|asset| asset.usd.as_ref().map(|_| price_twin(&asset.origin_asset, env.stand_in_key.is_some()).map(str::to_owned)))
+        .collect();
+    if matches!(twins.first(), Some(Some(None))) {
+        return finish(base, "unknown", NO_TWIN);
+    }
 
     // Requests 1 and 2.
     let first = match read_account(net, &input.info_url, &input.hl_address) {
@@ -311,32 +390,30 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     // The USDC fee quote stays ORIGIN_CHAIN (the price and fee are the same, docs/v3-intents.md
     // §2, and nothing is paid through it); another asset's pricing quote takes the rescue's type.
     let fee_refund_to = if env.stand_in_key.is_some() { FEE_QUOTE_TESTNET_REFUND_TO } else { input.refund_to.as_str() };
-    let (amount, priced) = match (&input.usd, &twin) {
-        // Another asset: one dry quote for its whole reserve gives its price and the fee.
-        (Some(usd), Some(twin)) => {
-            let dry = Ask { amount: &input.max_amount, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: twin, dry: true, now_ms: env.now_ms };
-            match priced_rescue(net, &input, usd, &first, &dry, one_click) {
-                Ok((amount, priced)) => (amount, Some(priced)),
-                Err(why) => return finish(out, "unknown", &why),
+    // The first asset in the user's order that isn't dust; any other miss is unknown.
+    let mut skipped: Vec<(&str, String)> = vec![];
+    let mut chosen = None;
+    for (asset, twin) in input.assets.iter().zip(&twins) {
+        let twin = match twin {
+            Some(None) => return finish(out, "unknown", NO_TWIN),
+            Some(Some(twin)) => Some(twin.as_str()),
+            None => None,
+        };
+        match size_asset(net, &input, asset, twin, &first, env, fee_refund_to, one_click) {
+            Ok((amount, priced)) => {
+                chosen = Some((asset, amount, priced));
+                break;
             }
+            Err(Miss::Dust(why)) => skipped.push((&asset.origin_asset, why)),
+            Err(Miss::Fail(why)) => return finish(out, "unknown", &why),
         }
-        _ => {
-            let draft = match sized(&input, &first, 0.0) {
-                Ok(amount) => amount,
-                Err(why) => return finish(out, "unknown", why),
-            };
-            let draft_text = draft.to_string();
-            let fee_ask = Ask { amount: &draft_text, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: FEE_QUOTE_ASSET, dry: true, now_ms: env.now_ms };
-            let probe = match get_quote(net, &fee_ask, one_click) {
-                Ok(q) => q,
-                Err(why) => return finish(out, "unknown", &format!("the dry quote was refused: {why}")),
-            };
-            let Some(fee) = to_number(&json!(probe.withdraw_fee)) else { return finish(out, "unknown", "the dry quote's fee can't be read") };
-            match sized(&input, &first, fee / HYPERLIQUID_UNITS) {
-                Ok(amount) => (amount, None),
-                Err(why) => return finish(out, "unknown", why),
-            }
-        }
+    }
+    let Some((asset, amount, priced)) = chosen else {
+        let reason = match skipped.as_slice() {
+            [(_, why)] => why.clone(),
+            all => format!("every asset is too small for a rescue: {}", all.iter().map(|(a, why)| format!("{a}: {why}")).collect::<Vec<_>>().join("; ")),
+        };
+        return finish(out, "unknown", &reason);
     };
     let amount_text = amount.to_string();
 
@@ -344,13 +421,13 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     let (deposit_address, quote_id, quote, signature) = match &env.stand_in_key {
         Some(key) => {
             let deposit = stand_in_deposit_address(&input.user, first.time_ms as u64, amount);
-            let q = stand_in::StandIn { user: &input.user, token: &input.token, amount: &amount_text, recipient: &input.hl_address, deposit_address: &deposit, now_ms: env.now_ms, refund_to: Some(&input.refund_to), timestamp_ms: None };
+            let q = stand_in::StandIn { user: &input.user, token: &asset.token, amount: &amount_text, recipient: &input.hl_address, deposit_address: &deposit, now_ms: env.now_ms, refund_to: Some(&input.refund_to), timestamp_ms: None };
             match stand_in::sign_quote_priced(&q, input.deposit_type, priced, key) {
                 Ok((text, signature)) => (deposit.clone(), format!("stand-in-{}", &deposit[..16]), text, signature),
                 Err(why) => return finish(out, "unknown", &format!("the stand-in quote can't be signed: {why}")),
             }
         }
-        None => match get_quote_as(net, &ask(&input, &amount_text, false, env.now_ms), one_click, input.deposit_type) {
+        None => match get_quote_as(net, &ask(&input, asset, &amount_text, false, env.now_ms), one_click, input.deposit_type) {
             Ok(q) => match (q.deposit_address, q.signed) {
                 (Some(deposit), Some(signed)) => (deposit, q.quote_id, signed.text, signed.signature),
                 _ => return finish(out, "unknown", "the live quote has no deposit address"),
@@ -372,10 +449,14 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     out.insert(
         "rescue".into(),
         json!({
-            "token": input.token, "amount": amount_text, "deposit_address": deposit_address,
+            "token": asset.token, "amount": amount_text, "deposit_address": deposit_address,
             "recipient": input.hl_address, "quote_id": quote_id, "quote": quote, "signature": signature,
         }),
     );
+    // The assets passed over as dust, so a reader sees why the rescue isn't in the first.
+    if !skipped.is_empty() {
+        out.insert("skipped".into(), json!(skipped.iter().map(|(a, _)| *a).collect::<Vec<_>>()));
+    }
     bounded(finish(out, "rescue", "under the trigger on both reads"))
 }
 
@@ -386,6 +467,10 @@ pub fn bounded(answer: Value) -> Value {
         return answer;
     }
     let Value::Object(mut out) = answer else { return answer };
+    // The list of skipped assets is only an explanation: it goes first, never the rescue.
+    if out.remove("skipped").is_some() && Value::Object(out.clone()).to_string().len() <= MAX_ANSWER_BYTES {
+        return Value::Object(out);
+    }
     out.remove("rescue");
     finish(out, "unknown", "the answer would be over 2048 bytes")
 }
