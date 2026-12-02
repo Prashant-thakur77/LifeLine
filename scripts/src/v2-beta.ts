@@ -5,7 +5,9 @@
  *
  *   pnpm v2-beta check            read back the vault: code, program, keys, the user's policy, reserve and pending poke
  *   pnpm v2-beta init-args        print the exact `new_with_program` arguments for E1 (sends nothing)
- *   pnpm v2-beta poke             one poke of USER's health, sent by POKER, an account unrelated to the vault
+ *   pnpm v2-beta fund | policy | deposit    E3: the test user's USDC, policy (pokes allowed) and reserve, one transaction each
+ *   pnpm v2-beta health           read HL_ADDRESS's cross health on Hyperliquid testnet, as the program reads it (sends nothing)
+ *   pnpm v2-beta poke [poker]     one poke of USER's health, sent by POKER (or the named account), unrelated to the vault
  *
  * Keys come from ~/.near-credentials/testnet and are never printed.
  */
@@ -24,6 +26,39 @@ export const USER = "alice.lifeline-team.testnet";
 export const POKER = "lifeline-runner.testnet";
 export const USDC = "usdc.lifeline-team.testnet";
 export const QUOTE_SIGNER = "ed25519:82DdwitgHq5bvhASvXLPn2Anwc2YtJthFYXv616pej8U";
+
+/** E3's test user. Its Hyperliquid address is a public Hyperliquid testnet trader's, not ours: the
+ * program only reads its health, and a rescue's test USDC goes to a NEAR testnet deposit address,
+ * so nothing ever reaches Hyperliquid. On 2 December 2026 it read 1.91 across 14 cross positions. */
+export const HL_ADDRESS = "0xb3fc8b3db5adf8ee65188cef7d67595366cd2654";
+export const HL_TESTNET_API = "https://api.hyperliquid-testnet.xyz";
+const NEAR = 10n ** 24n;
+/** 10 test USDC (6 decimals) into the reserve, at most 3 per rescue. */
+export const DEPOSIT = "10000000";
+/** The test USDC's storage_balance_bounds on testnet. */
+const USDC_STORAGE = 1_250_000_000_000_000_000_000n;
+/**
+ * The trigger is 2.5, the vault's highest, set above the account's health on purpose so a poke
+ * rescues. The keeper it names, keeper.lifeline-team.testnet, has only a key for `rescue` on the
+ * v1 testnet vault, so it can't call this vault: here only a poke can start a rescue.
+ */
+export const POLICY = {
+  hl_address: HL_ADDRESS,
+  keeper: "keeper.lifeline-team.testnet",
+  warn: 3.0,
+  trigger: 2.5,
+  target: 3.0,
+  max_per_rescue: "3000000",
+  max_per_day: "10000000",
+  cooldown_sec: 30,
+  allow_poke: true,
+};
+
+/** Cross health as the program computes it: crossMarginSummary.accountValue / crossMaintenanceMarginUsed. */
+export function crossHealth(state: { crossMarginSummary: { accountValue: string }; crossMaintenanceMarginUsed: string }): number {
+  const margin = Number(state.crossMaintenanceMarginUsed);
+  return margin > 0 ? Number(state.crossMarginSummary.accountValue) / margin : Infinity;
+}
 
 /** The program, built with programs/health-check/build-reproducible.sh (B1, Rust 1.96). */
 export const PROGRAM_SHA256 = "4a4299fb21fafdfe7a70518bc3f3e41bbe73dab1f63ee90e4d4aeffb3320209b";
@@ -73,7 +108,42 @@ const credentialsKey = (account: string) => JSON.parse(readFileSync(join(CREDS, 
 const provider = new JsonRpcProvider({ url: RPC });
 const view = (method: string, args: Record<string, unknown>) => provider.callFunction({ contractId: VAULT, method, args }) as Promise<unknown>;
 
+async function send(signer: string, receiverId: string, list: ReturnType<typeof actions.transfer>[]) {
+  const account = new Account(signer, provider, credentialsKey(signer));
+  const result = await account.signAndSendTransaction({ receiverId, actions: list, waitUntil: "FINAL", throwOnFailure: false });
+  const failed = result.receipts_outcome.some((o) => typeof o.outcome.status === "object" && "Failure" in o.outcome.status);
+  console.log(`  tx https://testnet.nearblocks.io/txns/${result.transaction.hash}: ${failed ? "FAILED" : "ok"}`);
+  for (const o of result.receipts_outcome) for (const log of o.outcome.logs) console.log(`  log [${o.outcome.executor_id}] ${log}`);
+  if (failed) throw new Error("a receipt failed");
+}
+
 const STEPS: Record<string, () => Promise<void>> = {
+  /** Registers the vault with the test USDC and mints DEPOSIT to the user (the stand-in's mint is open). */
+  async fund() {
+    await send(USER, USDC, [
+      actions.functionCall("storage_deposit", { account_id: VAULT, registration_only: true }, teraToGas(30), USDC_STORAGE),
+      actions.functionCall("mint", { account_id: USER, amount: DEPOSIT }, teraToGas(30), 0n),
+    ]);
+  },
+
+  /** The first set_policy registers the user with the vault: 0.05 NEAR. */
+  async policy() {
+    await send(USER, VAULT, [actions.functionCall("set_policy", { policy: POLICY }, teraToGas(30), NEAR / 20n)]);
+  },
+
+  async deposit() {
+    await send(USER, USDC, [actions.functionCall("ft_transfer_call", { receiver_id: VAULT, amount: DEPOSIT, msg: "" }, teraToGas(100), 1n)]);
+  },
+
+  async health() {
+    type State = Parameters<typeof crossHealth>[0] & { assetPositions: { position: { leverage: { type: string } } }[] };
+    const post = async (body: unknown): Promise<any> => (await fetch(`${HL_TESTNET_API}/info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const state = (await post({ type: "clearinghouseState", user: HL_ADDRESS })) as State;
+    const mode = await post({ type: "userAbstraction", user: HL_ADDRESS });
+    const cross = state.assetPositions.filter((p) => p.position.leverage.type === "cross").length;
+    console.log(`  ${HL_ADDRESS}: health ${crossHealth(state)} (trigger ${POLICY.trigger}), ${cross} cross positions, mode ${JSON.stringify(mode)}`);
+  },
+
   async "init-args"() {
     console.log(JSON.stringify(INIT_ARGS, null, 2));
   },
@@ -96,8 +166,12 @@ const STEPS: Record<string, () => Promise<void>> = {
   },
 
   async poke() {
-    if (!existsSync(join(CREDS, `${POKER}.json`))) throw new Error(`no key for ${POKER} in ${CREDS}`);
-    const account = new Account(POKER, provider, credentialsKey(POKER));
+    const poker = process.argv[3] ?? POKER;
+    assertTestnet(RPC, [poker]);
+    if (poker === VAULT || poker === USER) throw new Error("the poker must be unrelated to the vault and the user");
+    if (!existsSync(join(CREDS, `${poker}.json`))) throw new Error(`no key for ${poker} in ${CREDS}`);
+    const account = new Account(poker, provider, credentialsKey(poker));
+    console.log(`  poker ${poker}`);
     const start = performance.now();
     const result = await account.signAndSendTransaction({
       receiverId: VAULT,
