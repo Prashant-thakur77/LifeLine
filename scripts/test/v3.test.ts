@@ -11,12 +11,12 @@ describe("v3 on testnet", () => {
 
   it("pins I7's program on a vault separate from the previous one", () => {
     expect(VAULT).not.toBe(PREVIOUS_VAULT);
-    expect(PREVIOUS_VAULT).toBe("lifeline-v3b.testnet");
-    expect(PROGRAM_SHA256).toBe("5d1be2480831d2ec9ccefee3868aa62a10d862cd855dd36e8205461e789797ad");
+    expect(PREVIOUS_VAULT).toBe("lifeline-v3c.testnet");
+    expect(PROGRAM_SHA256).toBe("f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb");
     expect(PROGRAM_URL.endsWith(`/${PROGRAM_SHA256}.wasm`)).toBe(true);
     expect(SETUP.program).toEqual({ sha256: PROGRAM_SHA256, build_target: "wasm32-wasip2", urls: [PROGRAM_URL] });
     expect(SETUP.hl_api).toBe("https://api.hyperliquid-testnet.xyz");
-    expect(SETUP.secrets_ref).toEqual({ account_id: "lifeline-team.testnet", profile: "stand-in-v3c" });
+    expect(SETUP.secrets_ref).toEqual({ account_id: "lifeline-team.testnet", profile: "stand-in-v3d" });
   });
 
   it("gives the user a policy inside the vault's ranges that lets a rescue spend both assets", () => {

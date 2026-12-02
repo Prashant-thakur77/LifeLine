@@ -27,15 +27,18 @@ export const INTENTS_CODE_HASH = "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk";
  * The v3 vaults, each on its own account since a vault's program is fixed at init:
  * - lifeline-v3.testnet ran I4's first build: its USDC poke paid a rescue inside the verifier, and
  *   its wNEAR poke showed 1Click refuses an ORIGIN_CHAIN wNEAR pricing quote that refunds wrap.near.
- * - PREVIOUS_VAULT, lifeline-v3b.testnet, pins I4's fixed program and runs cc04483 (code hash
+ * - lifeline-v3b.testnet pins I4's fixed program and runs cc04483 (code hash
  *   ec1kkZPf…hqAb, over b42a118's 43MLKqEc…Y1tT, tag v3-testnet-b42a118). It left 0.0689 wNEAR of
  *   dust, which stopped its pokes while wNEAR stood ahead of USDC (R-I7).
- * - VAULT, lifeline-v3c.testnet, pins I7's program, which passes over dust, and runs I7's vault.
+ * - PREVIOUS_VAULT, lifeline-v3c.testnet, runs I7's first vault build (d75c032, 45pzmedE…Qa9t) and
+ *   pins I7's first program, 5d1be248…97ad, whose FastFS upload was never served: it can't be poked.
+ * - VAULT, lifeline-v3d.testnet, runs I7 after the independent review and pins its program, which
+ *   passes over dust.
  */
-export const PREVIOUS_VAULT = "lifeline-v3b.testnet";
-export const VAULT = "lifeline-v3c.testnet";
-/** VAULT runs the reproducible build of d75c032 (contracts/vault-intents, I7). */
-export const VAULT_CODE_HASH = "45pzmedE2vYbEK7JKv7sS1suCTMc66NQpwgm8zPMQa9t";
+export const PREVIOUS_VAULT = "lifeline-v3c.testnet";
+export const VAULT = "lifeline-v3d.testnet";
+/** VAULT runs the reproducible build of f3313fc (contracts/vault-intents, I7 after the review). */
+export const VAULT_CODE_HASH = "AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv";
 export const OUTLAYER = "outlayer.testnet";
 export const USER = "alice.lifeline-team.testnet";
 export const POKER = "lifeline-runner.testnet";
@@ -46,10 +49,10 @@ export const WNEAR_ASSET = `nep141:${WNEAR}`;
 export const QUOTE_SIGNER = "ed25519:82DdwitgHq5bvhASvXLPn2Anwc2YtJthFYXv616pej8U";
 
 /**
- * I7's program (#90), built reproducibly from its branch: 569,509 bytes. PREVIOUS_VAULT pins I4's
- * e5725876…34d2 (85ce72e), and lifeline-v3.testnet 6bb08be's 97350f6b…942e.
+ * I7's program (#90) after the review, built reproducibly from its branch: 569,773 bytes.
+ * lifeline-v3b.testnet pins I4's e5725876…34d2 (85ce72e), lifeline-v3.testnet 6bb08be's 97350f6b…942e.
  */
-export const PROGRAM_SHA256 = "5d1be2480831d2ec9ccefee3868aa62a10d862cd855dd36e8205461e789797ad";
+export const PROGRAM_SHA256 = "f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb";
 export const PROGRAM_URL = `https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/${PROGRAM_SHA256}.wasm`;
 const NEAR = 10n ** 24n;
 export const POKE_MIN_DEPOSIT = 30_000_000_000_000_000_000_000n;
@@ -61,7 +64,7 @@ export const SETUP = {
   limits: { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
   hl_api: HL_TESTNET_API,
   /** I7's secret row: the stand-in key, readable only by this build, only for runs this vault requests. */
-  secrets_ref: { account_id: "lifeline-team.testnet", profile: "stand-in-v3c" },
+  secrets_ref: { account_id: "lifeline-team.testnet", profile: "stand-in-v3d" },
   poke_min_deposit: POKE_MIN_DEPOSIT.toString(),
 };
 export const INIT_ARGS = { intents: INTENTS, assets: [USDC_ASSET, WNEAR_ASSET], quote_signer: QUOTE_SIGNER, setup: SETUP };
