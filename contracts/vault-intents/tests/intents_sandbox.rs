@@ -235,11 +235,24 @@ impl Setup {
         Ok(self.worker.view_block().await?.timestamp() / 1_000_000)
     }
 
+    /// Fast-forwards until the block clock has moved `seconds`.
+    async fn wait_secs(&self, seconds: u64) -> anyhow::Result<()> {
+        let start = self.now_ms().await?;
+        while self.now_ms().await? < start + seconds * 1000 {
+            self.worker.fast_forward(50).await?;
+        }
+        Ok(())
+    }
+
     /// What 1Click would sign for Alice: an INTENTS deposit of `amount` of `asset` delivering `out`.
     async fn quote(&self, asset: &str, amount: u128, out: u128, deposit: &str) -> anyhow::Result<Value> {
         let now = self.now_ms().await?;
+        // What goes in, in dollars, as 1Click states it: the delivered amount plus the flat fee
+        // and 1 bp, which is what an honest quote loses.
+        let value = (out + FEE) * 10_001 / 10_000;
         Ok(json!({
             "amount": amount.to_string(), "amountIn": amount.to_string(), "amountOut": out.to_string(),
+            "amountInUsd": format!("{}.{:06}000000", value / 100_000_000, value / 100 % 1_000_000),
             "minAmountOut": (out - out / 100).to_string(), "withdrawFee": FEE.to_string(), "depositAddress": deposit,
             "depositType": "INTENTS", "destinationAsset": PERPS_USDC, "dry": false,
             "originAsset": asset, "recipient": HL, "recipientType": "DESTINATION_CHAIN",
@@ -315,9 +328,13 @@ async fn a_deposit_from_someone_without_a_policy_or_of_an_unlisted_token_goes_ba
         .transact()
         .await?
         .into_result()?;
-    let _ = s.deposit(&s.bob, &usdc, 5 * USDC_1).await?;
+    let result = s.deposit(&s.bob, &usdc, 5 * USDC_1).await?;
+    assert!(result.is_success(), "the transfer itself succeeds and is refunded: {}", failure_text(&result));
     assert_eq!(s.mt_balance(s.bob.id(), &usdc).await?, 5 * USDC_1);
     assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 0);
+    assert_eq!(s.total(&usdc).await?, 0);
+    let bob: Value = s.vault.view("get_reserve").args_json(json!({ "user": s.bob.id() })).await?.json()?;
+    assert_eq!(bob[&usdc], "0");
 
     // An unlisted token: a third mock deposited into Alice's intents account, sent to the vault.
     let other = s.worker.dev_deploy(wasm(&TOKEN_WASM, "../vault/tests/mock-ft").await).await?;
@@ -390,11 +407,12 @@ async fn a_wnear_rescue_is_paid_inside_intents_and_counted_in_dollars() -> anyho
     assert!(result.is_success(), "{}", failure_text(&result));
     assert_eq!(s.mt_balance(deposit.as_str(), &wnear).await?, 2 * NEAR_1);
     let rescues: Value = s.vault.view("get_rescues").args_json(json!({ "user": s.alice.id() })).await?.json()?;
-    assert_eq!(rescues[0]["usd_value"], "6200000");
-    // 9 wNEAR (about 27.9 USD) is over the 25 USD cap, whatever its count in wNEAR.
+    // The signed dollar value sent, 6.200620 (an honest quote's out + fee + 1 bp), not the 6.20 delivered.
+    assert_eq!(rescues[0]["usd_value"], "6200620");
+    // 9 wNEAR at the same 3.10 is about 27.9 USD: over the 25 USD cap, whatever its count in wNEAR.
     let deposit = fresh_address();
-    let quote = s.quote(&wnear, 8 * NEAR_1, 2_790_000_000 - FEE, &deposit).await?.to_string();
-    let result = s.rescue_with(&wnear, 8 * NEAR_1, &deposit, HL, &quote, &sign(&quote)).await?;
+    let quote = s.quote(&wnear, 9 * NEAR_1, 2_790_000_000 - FEE, &deposit).await?.to_string();
+    let result = s.rescue_with(&wnear, 9 * NEAR_1, &deposit, HL, &quote, &sign(&quote)).await?;
     assert!(failure_text(&result).contains("OVER_PER_RESCUE"), "{}", failure_text(&result));
     assert_eq!(s.mt_balance(s.vault.id(), &wnear).await?, 8 * NEAR_1);
     Ok(())
@@ -538,10 +556,157 @@ async fn a_poke_ends_in_a_rescue_paid_from_the_intents_balance() -> anyhow::Resu
     assert!(logs.contains("\"via\":\"poke\""), "{logs}");
     assert_eq!(s.mt_balance(deposit.as_str(), &usdc).await?, 25 * USDC_1, "paid inside the verifier");
     assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 5 * USDC_1);
-    // The vault keeps none of the poker's NEAR: it held 0.001 and sent all of it back (the mock
-    // OutLayer refunded the rest itself). What moves is only the vault's own gas rewards and storage.
+    // Of the poker's NEAR the vault keeps 0.002, for the rescue record and the paid deposit
+    // address it stored (less the 1 yoctoNEAR mt_transfer takes); the mock OutLayer refunded the rest.
     let vault_after = s.vault.as_account().view_account().await?.balance.as_yoctonear();
-    assert!(vault_after.abs_diff(vault_before) < NearToken::from_micronear(100).as_yoctonear(), "the vault's balance moved by {}", vault_after.abs_diff(vault_before));
+    let kept = vault_after.saturating_sub(vault_before);
+    assert!(kept.abs_diff(NearToken::from_millinear(2).as_yoctonear()) < NearToken::from_micronear(100).as_yoctonear(), "the vault kept {kept}");
     assert!(logs.contains(&format!("\"caller\":\"{}\"", s.poker.id())), "{logs}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_rest_of_the_v1_refusals_and_the_totals_hold_against_the_real_verifier() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let usdc = s.usdc_asset();
+    let refused = |result: &ExecutionFinalResult, code: &str| {
+        let text = failure_text(result);
+        assert!(!result.is_success() && text.contains(code), "expected {code}: {text}");
+    };
+    s.deposit(&s.alice, &usdc, 30 * USDC_1).await?.into_result()?;
+
+    // Someone other than Alice's keeper.
+    let deposit = fresh_address();
+    let text = s.quote(&usdc, 3 * USDC_1, Setup::usdc_out(3 * USDC_1), &deposit).await?.to_string();
+    let result = s
+        .poker
+        .call(s.vault.id(), "rescue")
+        .args_json(json!({ "user": s.alice.id(), "asset": usdc, "amount": (3 * USDC_1).to_string(), "deposit_address": deposit,
+            "recipient": HL, "quote_id": "q-k", "quote": text, "signature": sign(&text) }))
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    refused(&result, "NOT_KEEPER");
+    // A user with no policy.
+    let result = s
+        .keeper
+        .call(s.vault.id(), "rescue")
+        .args_json(json!({ "user": s.bob.id(), "asset": usdc, "amount": (3 * USDC_1).to_string(), "deposit_address": deposit,
+            "recipient": HL, "quote_id": "q-n", "quote": text, "signature": sign(&text) }))
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    refused(&result, "NO_POLICY");
+    // Paused, then unpaused.
+    s.alice.call(s.vault.id(), "pause").transact().await?.into_result()?;
+    refused(&s.rescue_usdc(3 * USDC_1).await?.0, "PAUSED");
+    s.alice.call(s.vault.id(), "unpause").deposit(ONE).transact().await?.into_result()?;
+
+    // One rescue, then the cooldown, the daily cap and the reserve, with the totals following.
+    let (result, _) = s.rescue_usdc(20 * USDC_1).await?;
+    assert!(result.is_success(), "{}", failure_text(&result));
+    assert_eq!(s.total(&usdc).await?, 10 * USDC_1);
+    refused(&s.rescue_usdc(3 * USDC_1).await?.0, "COOLDOWN");
+    s.wait_secs(35).await?;
+    s.set_policy(json!({ "max_per_day": (22 * USDC_1).to_string(), "max_per_rescue": (20 * USDC_1).to_string() })).await?;
+    refused(&s.rescue_usdc(3 * USDC_1).await?.0, "OVER_DAILY");
+    s.set_policy(json!({})).await?;
+    refused(&s.rescue_usdc(11 * USDC_1).await?.0, "INSUFFICIENT_RESERVE");
+    assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 10 * USDC_1);
+    assert_eq!(s.total(&usdc).await?, s.mt_balance(s.vault.id(), &usdc).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refunded_rescue_and_a_bounced_withdrawal_leave_the_totals_equal_to_the_balance() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let usdc = s.usdc_asset();
+    s.deposit(&s.alice, &usdc, 30 * USDC_1).await?.into_result()?;
+    // A transfer the verifier refuses (to the vault itself) is credited back, totals included.
+    let deposit = s.vault.id().to_string();
+    let text = s.quote(&usdc, 3 * USDC_1, Setup::usdc_out(3 * USDC_1), &deposit).await?.to_string();
+    assert!(!s.rescue_with(&usdc, 3 * USDC_1, &deposit, HL, &text, &sign(&text)).await?.json::<bool>()?);
+    assert_eq!(s.total(&usdc).await?, 30 * USDC_1);
+
+    // Carol isn't registered with the token: a withdrawal to her NEAR account bounces in the
+    // verifier's ft_withdraw, which keeps the tokens, and the vault credits her back.
+    let carol = s.worker.dev_create_account().await?;
+    s.alice
+        .call(s.usdc.id(), "ft_transfer_call")
+        .args_json(json!({ "receiver_id": s.intents.id(), "amount": (4 * USDC_1).to_string(), "msg": carol.id() }))
+        .deposit(ONE)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?
+        .into_result()?;
+    let policy = json!({ "hl_address": HL, "keeper": s.keeper.id(), "warn": 1.8, "trigger": 1.5, "target": 2.0,
+        "max_per_rescue": "25000000", "max_per_day": "50000000", "cooldown_sec": 30 });
+    carol.call(s.vault.id(), "set_policy").args_json(json!({ "policy": policy })).deposit(NearToken::from_millinear(50)).transact().await?.into_result()?;
+    s.deposit(&carol, &usdc, 4 * USDC_1).await?.into_result()?;
+    let result = carol
+        .call(s.vault.id(), "withdraw")
+        .args_json(json!({ "asset": usdc, "amount": (4 * USDC_1).to_string(), "to_near": true }))
+        .deposit(ONE)
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert!(result.logs().join("\n").contains("withdraw_refunded"));
+    assert_eq!(result.json::<String>()?, "0", "nothing arrived");
+    let reserve: Value = s.vault.view("get_reserve").args_json(json!({ "user": carol.id() })).await?.json()?;
+    assert_eq!(reserve[&usdc], "4000000");
+    assert_eq!(s.ft_balance(&s.usdc, carol.id()).await?, 0);
+    assert_eq!(s.total(&usdc).await?, 34 * USDC_1);
+    assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 34 * USDC_1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_keeper_cant_skim_an_app_fee_from_wnear_on_the_real_verifier() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let wnear = s.wnear_asset();
+    s.deposit(&s.alice, &wnear, 10 * NEAR_1).await?.into_result()?;
+    // 8 wNEAR at 3.10 (24.80 USD) with 500 bps taken out of amountOut, the dollar value unchanged.
+    let deposit = fresh_address();
+    let mut q = s.quote(&wnear, 8 * NEAR_1, 2_480_000_000 - FEE, &deposit).await?;
+    let skimmed: u128 = (2_480_000_000 - FEE) * 95 / 100;
+    q["amountOut"] = json!(skimmed.to_string());
+    q["minAmountOut"] = json!((skimmed - skimmed / 100).to_string());
+    let text = q.to_string();
+    let result = s.rescue_with(&wnear, 8 * NEAR_1, &deposit, HL, &text, &sign(&text)).await?;
+    assert!(failure_text(&result).contains("too little for the dollar value sent"), "{}", failure_text(&result));
+    assert_eq!(s.mt_balance(s.vault.id(), &wnear).await?, 10 * NEAR_1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_wnear_poke_is_paid_inside_intents_and_the_vault_keeps_only_the_records_storage() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let wnear = s.wnear_asset();
+    s.deposit(&s.alice, &wnear, 10 * NEAR_1).await?.into_result()?;
+    s.set_policy(json!({ "rescue_assets": [wnear] })).await?;
+    let now = s.now_ms().await?;
+    let deposit = fresh_address();
+    // 8 wNEAR at 3.10 is 24.80 USD of the 25 allowed: full size. The program's quote carries no amountInUsd.
+    let mut q = s.quote(&wnear, 8 * NEAR_1, 2_480_000_000 - FEE, &deposit).await?;
+    q.as_object_mut().unwrap().remove("amountInUsd");
+    let quote = q.to_string();
+    let answer = json!({
+        "v": 1, "user": s.alice.id(), "hl_address": HL, "observed_at_ms": now - 1_000,
+        "account_value": "100", "maintenance_margin": "80", "health": "1.25", "decision": "rescue", "reason": "under the trigger on both reads",
+        "rescue": { "token": s.wnear.id(), "amount": (8 * NEAR_1).to_string(), "deposit_address": deposit, "recipient": HL,
+            "quote_id": format!("stand-in-{}", &deposit[..16]), "quote": quote, "signature": sign(&quote) },
+    });
+    s.outlayer.call("set_answer").args_json(json!({ "answer": answer.to_string(), "refuse": false })).transact().await?.into_result()?;
+    let vault_before = s.vault.as_account().view_account().await?.balance.as_yoctonear();
+    let result = s.poker.call(s.vault.id(), "poke").args_json(json!({ "user": s.alice.id() })).deposit(POKE_DEPOSIT).gas(Gas::from_tgas(300)).transact().await?;
+    assert!(result.is_success(), "{}", failure_text(&result));
+    let input: Value = serde_json::from_str(&s.outlayer.view("get_last_request").await?.json::<String>()?)?;
+    let program_input: Value = serde_json::from_str(input["input_data"].as_str().unwrap())?;
+    assert_eq!((program_input["origin_asset"].as_str(), program_input["max_usd"].as_str()), (Some(wnear.as_str()), Some("25000000")));
+    assert_eq!(s.mt_balance(deposit.as_str(), &wnear).await?, 8 * NEAR_1);
+    assert_eq!(s.total(&wnear).await?, 2 * NEAR_1);
+    // The vault keeps 0.002 NEAR of the poke for the records it wrote.
+    let kept = s.vault.as_account().view_account().await?.balance.as_yoctonear().saturating_sub(vault_before);
+    assert!(kept.abs_diff(NearToken::from_millinear(2).as_yoctonear()) < NearToken::from_micronear(100).as_yoctonear(), "the vault kept {kept}");
     Ok(())
 }
