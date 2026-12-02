@@ -256,6 +256,10 @@ impl Vault {
             Ok(request) => request,
             Err(reason) => return settle(pending.held, "poke_answer_rejected", json!({ "reason": reason })),
         };
+        // The user may have switched pokes off while this one was in flight.
+        if !allows_poke(&user) {
+            return settle(pending.held, "poke_rescue_refused", json!({ "code": "NOT_OPTED_IN", "refusal": "NOT_OPTED_IN: this user's policy no longer allows pokes" }));
+        }
         match self.check_rescue(&request, None) {
             Err(refusal) => {
                 let code = refusal.split(':').next().unwrap_or_default().to_string();

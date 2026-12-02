@@ -1356,6 +1356,25 @@ fn c4_a_sound_rescue_is_sent_and_says_it_came_from_a_poke() {
 }
 
 #[test]
+fn c4_switching_pokes_off_while_one_is_in_flight_stops_its_rescue() {
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(10 * USDC_1, true);
+    as_poker(POKE_DEPOSIT, now, 300, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    // Alice turns pokes off before OutLayer answers.
+    as_(ALICE, NearToken::from_yoctonear(1), now);
+    vault.set_policy(policy());
+    callback(answered(&answer(now, "rescue", "100", "80", 3 * USDC_1, "c4-off")), now);
+    let outcome = vault.on_health_result(acc(ALICE), 0);
+    assert!(matches!(outcome, PromiseOrValue::Value(false)));
+    let (event, data) = last_event(&events());
+    assert_eq!((event.as_str(), data["code"].as_str()), ("poke_rescue_refused", Some("NOT_OPTED_IN")));
+    assert_eq!(reserve(&vault), 10 * USDC_1);
+    assert_eq!(vault.get_rescue_count(acc(ALICE)), 0);
+    assert!(vault.get_pending_poke(acc(ALICE)).is_none());
+}
+
+#[test]
 fn c4_a_v1_rescue_event_is_unchanged() {
     let mut vault = vault_with(10 * USDC_1);
     rescue(&mut vault, START + MINUTE_NS, 3 * USDC_1, "c4-v1");
