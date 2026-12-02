@@ -3,7 +3,7 @@
 [![CI](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Prashant-thakur77/LifeLine)](https://github.com/Prashant-thakur77/LifeLine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1%2C878%20TS%20%2B%20102%20contract-brightgreen)](#tests-and-checks)
+[![Tests](https://img.shields.io/badge/tests-1%2C924%20TS%20%2B%20153%20contract-brightgreen)](#tests-and-checks)
 [![Vault](https://img.shields.io/badge/vault-NEAR%20mainnet%20and%20testnet-00C08B)](https://nearblocks.io/address/vault.lifeline-hq.near)
 [![First mainnet rescue](https://img.shields.io/badge/first%20mainnet%20rescue-48.6%20s%20to%20Hyperliquid-00C08B)](research/mainnet/RESCUE.md)
 [![Demo](https://img.shields.io/badge/live%20demo-lifeline.prashantthakur.dev-ff5a1f)](https://lifeline.prashantthakur.dev)
@@ -71,7 +71,7 @@ Steps 1 to 9 need only a browser. Step 10 needs the NEAR CLI. Steps 11 to 13 nee
 | 10 | `near contract call-function as-read-only vault.lifeline-team.testnet get_rescue_count json-args '{"user":"alice.lifeline-team.testnet"}' network-config testnet now` (NEAR CLI, no keys) | `34`: the real rescue transactions the testnet vault has paid this account from the latency benchmark, each one a `rescue` call by the keeper's restricted key that moved 1 or 2 test USDC to a fresh deposit address. `get_rescues` lists them with their quotes and deposit addresses |
 | 11 | `pnpm demo:sim` | The real keeper code rescues a pretend position opened at the live ETH price, with a real signed 1Click quote, the policy engine's verdict and the audit record. It took 16 s on 14 November 2026 and ends with `PASS: exactly one rescue.` |
 | 12 | `pnpm demo:attack` | Nine attacks refused by the policy engine or the quote signature check, an honest rescue allowed as a control, and the on-chain refusal from step 5 re-checked on a public NEAR node. Ends with `PASS` |
-| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 83 TypeScript files with 1,878 tests, and the vault 82 unit, 1 mainnet-refusals, 8 poke sandbox and 11 sandbox tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
+| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 87 TypeScript files with 1,924 tests; the vault 82 unit, 1 mainnet-refusals, 8 poke sandbox and 11 sandbox tests; and the v3 vault 37 unit and 14 sandbox tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
 
 ## Status
 
@@ -364,7 +364,7 @@ On testnet the vault trusts a team key to sign quotes in 1Click's place, because
 
 ## Tests and checks
 
-`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version. `main` at v1.15.0 has 83 TypeScript files with 1,878 tests, and the vault 82 unit tests, 1 test of the mainnet refusals, 8 poke sandbox tests and 11 sandbox tests.
+`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version. `main` at v1.16.0 has 87 TypeScript files with 1,924 tests; the vault 82 unit tests, 1 test of the mainnet refusals, 8 poke sandbox tests and 11 sandbox tests; the v3 vault (`contracts/vault-intents`) 37 unit tests and 14 sandbox tests against mainnet `intents.near`'s code; and the health-check program (`programs/health-check`) 96 tests.
 
 | Package | Test files | Tests | What they cover |
 | --- | --- | --- | --- |
