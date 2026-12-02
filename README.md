@@ -3,7 +3,7 @@
 [![CI](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Prashant-thakur77/LifeLine)](https://github.com/Prashant-thakur77/LifeLine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1%2C550%20TS%20%2B%2062%20contract-brightgreen)](#tests-and-checks)
+[![Tests](https://img.shields.io/badge/tests-1%2C878%20TS%20%2B%20102%20contract-brightgreen)](#tests-and-checks)
 [![Vault](https://img.shields.io/badge/vault-NEAR%20mainnet%20and%20testnet-00C08B)](https://nearblocks.io/address/vault.lifeline-hq.near)
 [![First mainnet rescue](https://img.shields.io/badge/first%20mainnet%20rescue-48.6%20s%20to%20Hyperliquid-00C08B)](research/mainnet/RESCUE.md)
 [![Demo](https://img.shields.io/badge/live%20demo-lifeline.prashantthakur.dev-ff5a1f)](https://lifeline.prashantthakur.dev)
@@ -26,9 +26,21 @@ Lifeline watches a trader's Hyperliquid margin every 5 seconds. When their accou
 - Vault contract on mainnet: [vault.lifeline-hq.near](https://nearblocks.io/address/vault.lifeline-hq.near) (one real rescue: [research/mainnet/RESCUE.md](research/mainnet/RESCUE.md))
 - Vault contract on testnet: [vault.lifeline-team.testnet](https://testnet.nearblocks.io/address/vault.lifeline-team.testnet)
 
+## Latest edition: v1.15.0, 2 December 2026
+
+**A stranger's poke rescued a position from a vault with no keys** (testnet).
+
+- **What shipped.** The v2-beta vault, `lifeline-v2beta.testnet`, pins one health-check program and its last key is deleted, so nobody, us included, can change it or take money out of it. An account with no role in it poked it. OutLayer ran the program in an Intel TDX enclave (`outlayer-verify`: PROVEN), and the vault re-read the answer and ran every rule itself before it paid 3 test USDC toward the Hyperliquid account.
+- **What it means for traders.** A rescue no longer waits on our keeper being online. Anyone can trigger it, and your caps and cooldown still hold.
+- **For builders and AI agents.** `poke(user)` is a public call that refunds the poker, so a bot or an agent can keep a position safe without holding any key.
+- **For anyone checking.** The enclave proof re-checks offline and every transaction is listed: [research/v2/KEYLESS-POKE.md](research/v2/KEYLESS-POKE.md), and the keyless-poke card on the [verify page](https://lifeline.prashantthakur.dev/verify#keyless).
+- **Said plainly.** Testnet, with test USDC and the team's stand-in quote key; the trigger was set above the test account's health on purpose. Mainnet is unchanged.
+
+Shipped before it: [v1.14.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.14.0), five attacks on the mainnet vault, all refused, and [v1.13.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.13.0), the first rescue by a keyless vault. Next on the [roadmap](ROADMAP.md): the keeper on the mainnet vault around the clock, an external audit before deleting the mainnet vault's last key, and rescues paid from wNEAR as well as USDC. Every release, with what each means for you: [lifeline.prashantthakur.dev/changelog](https://lifeline.prashantthakur.dev/changelog) and [CHANGELOG.md](CHANGELOG.md).
+
 **What runs where:** the vault runs on NEAR testnet and on mainnet, where it has done one real rescue with a keeper run locally. The money path (1Click from NEAR into a Hyperliquid perps balance) ran on mainnet with real funds. The hosted demo keeper is a simulation with real prices and real quotes. Details under [Status](#status).
 
-**Contents:** [Verify it in 5 minutes](#verify-it-yourself-in-5-minutes) · [What's new](#whats-new-here) · [Demo films](#demo-films) · [The problem](#the-problem) · [Business](#why-this-is-a-business) · [How it works](#how-it-works) · [Why NEAR](#why-it-needs-near) · [Backtest](#backtest-results) · [Proven on mainnet](#proven-on-mainnet) · [Safety model](#safety-model) · [Tests](#tests-and-checks) · [Limitations](#limitations) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+**Contents:** [Latest edition](#latest-edition-v1150-2-december-2026) · [Verify it in 5 minutes](#verify-it-yourself-in-5-minutes) · [What's new](#whats-new-here) · [Demo films](#demo-films) · [The problem](#the-problem) · [Business](#why-this-is-a-business) · [How it works](#how-it-works) · [Why NEAR](#why-it-needs-near) · [Backtest](#backtest-results) · [Proven on mainnet](#proven-on-mainnet) · [Safety model](#safety-model) · [Tests](#tests-and-checks) · [Limitations](#limitations) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 | In numbers | Value | Source |
 | --- | --- | --- |
@@ -59,7 +71,7 @@ Steps 1 to 9 need only a browser. Step 10 needs the NEAR CLI. Steps 11 to 13 nee
 | 10 | `near contract call-function as-read-only vault.lifeline-team.testnet get_rescue_count json-args '{"user":"alice.lifeline-team.testnet"}' network-config testnet now` (NEAR CLI, no keys) | `34`: the real rescue transactions the testnet vault has paid this account from the latency benchmark, each one a `rescue` call by the keeper's restricted key that moved 1 or 2 test USDC to a fresh deposit address. `get_rescues` lists them with their quotes and deposit addresses |
 | 11 | `pnpm demo:sim` | The real keeper code rescues a pretend position opened at the live ETH price, with a real signed 1Click quote, the policy engine's verdict and the audit record. It took 16 s on 14 November 2026 and ends with `PASS: exactly one rescue.` |
 | 12 | `pnpm demo:attack` | Nine attacks refused by the policy engine or the quote signature check, an honest rescue allowed as a control, and the on-chain refusal from step 5 re-checked on a public NEAR node. Ends with `PASS` |
-| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 75 TypeScript files with 1,829 tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
+| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 83 TypeScript files with 1,878 tests, and the vault 82 unit, 1 mainnet-refusals, 8 poke sandbox and 11 sandbox tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
 
 ## Status
 
@@ -68,6 +80,7 @@ The keeper, the policy engine, the vault contract, the dashboard, the Telegram b
 - **On NEAR mainnet, the vault and one rescue:** [`vault.lifeline-hq.near`](https://nearblocks.io/address/vault.lifeline-hq.near) runs the same reproducible build as the testnet vault (code hash `FUWd4fuXeaL5eu5k6YfkmufXfm7T8uq7gDD6PvuuzAnq`) with 1Click's own key as its quote signer, and [`keeper.lifeline-hq.near`](https://nearblocks.io/address/keeper.lifeline-hq.near) holds only a `rescue` key. On 14 November 2026, 20:16 UTC, it did one real rescue ([Dz7iBdE4…](https://nearblocks.io/txns/Dz7iBdE4Rouk9ECTUxutCUbvjCAVwMFw7XArmrgxzTcZ), [research/mainnet/RESCUE.md](research/mainnet/RESCUE.md)): 2 USDC from the reserve, and 1.684355 USDC in the Hyperliquid perps balance 48.6 s later. The trigger was set above the position's health on purpose, the position was 0.022 XMR (about $11), and the keeper ran locally for that one rescue.
 - **On NEAR mainnet, before the vault:** the money path. The keeper's own 1Click client got a quote signed by 1Click's key, checked every field, and a real NEAR deposit became 2.531506 USDC in a Hyperliquid perps balance 56.9 s later ([research/mainnet/RESULTS.md](research/mainnet/RESULTS.md)).
 - **On NEAR testnet:** the vault's rescue path, the keeper's rescue-only key and every refusal. The vault, deployed from a reproducible build, has paid 34 real rescue transactions for its test account (from the latency benchmark), and refused every attack in the public lab.
+- **On NEAR testnet, with no keys:** `lifeline-v2beta.testnet` has no keys and pins its health-check program. A poke from an account with no role in it ended in a 3 test USDC rescue after OutLayer ran the program in an Intel TDX enclave (PROVEN) and the vault re-checked every rule ([research/v2/KEYLESS-POKE.md](research/v2/KEYLESS-POKE.md)).
 - **Next:** the keeper watching the mainnet vault around the clock, and the dashboard pointed at it ([docs/mainnet.md](docs/mainnet.md)). The hosted demo keeper runs in simulation mode: its prices and 1Click quotes are real, its positions and settlement are pretend, and the dashboard marks it as the simulation.
 
 ## What's new here
@@ -348,7 +361,7 @@ On testnet the vault trusts a team key to sign quotes in 1Click's place, because
 
 ## Tests and checks
 
-`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version; `main` at v1.7.0 has 75 TypeScript files with 1,829 tests, and the vault's are the same.
+`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version. `main` at v1.15.0 has 83 TypeScript files with 1,878 tests, and the vault 82 unit tests, 1 test of the mainnet refusals, 8 poke sandbox tests and 11 sandbox tests.
 
 | Package | Test files | Tests | What they cover |
 | --- | --- | --- | --- |
