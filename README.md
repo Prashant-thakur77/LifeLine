@@ -475,4 +475,4 @@ The code was written with Claude Code (Anthropic), under human direction: the te
 
 ## Licence
 
-MIT
+MIT. The v3 vault's tests and testnet run use the NEAR Intents verifier's compiled contract, which is MIT-licensed by NEAR Foundation and not part of this repository: see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
