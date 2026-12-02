@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BADGE_NO_ROLE, BADGE_ROLE, CHART, HOME, SWING, badgeRole, chartFor, dragAngle, routePath, seaDots, seaRoll, settled, swingStep, type Swing } from "../src/lib/badge";
+import { BADGE_NO_ROLE, BADGE_ROLE, CHART, HOME, SWING, badgeRole, chartFor, dragAngle, heldAngle, routePath, seaDots, seaRoll, settled, swingStep, type Swing } from "../src/lib/badge";
 
 const run = (from: Swing, rest: number, seconds: number, dt = 1 / 60) => {
   let s = from;
@@ -43,6 +43,13 @@ describe("the badge's swing", () => {
     expect(dragAngle(pivot, { x: 0, y: 100 })).toBeCloseTo(SWING.maxAngle);
     expect(dragAngle(pivot, { x: 120, y: 200 })).toBeCloseTo((-Math.atan2(20, 200) * 180) / Math.PI);
     expect(dragAngle(pivot, { x: 150, y: -50 })).toBe(-SWING.maxAngle);
+  });
+
+  it("never holds the badge past the strap's limit, wherever it was grabbed", () => {
+    const pivot = { x: 100, y: 0 };
+    expect(heldAngle(pivot, { x: -400, y: 50 }, 10)).toBe(SWING.maxAngle);
+    expect(heldAngle(pivot, { x: 600, y: 50 }, -10)).toBe(-SWING.maxAngle);
+    expect(heldAngle(pivot, { x: 100, y: 200 }, 5)).toBeCloseTo(5);
   });
 
   it("rolls only a degree or two at sea", () => {
