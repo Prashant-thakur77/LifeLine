@@ -32,6 +32,7 @@ jobs:
           workspaces: |
             contracts/vault
             contracts/vault/tests/mock-ft
+            contracts/vault-intents
       - uses: actions/cache@v6
         with:
           path: ~/.near-sandbox
