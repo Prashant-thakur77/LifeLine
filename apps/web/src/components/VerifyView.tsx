@@ -51,7 +51,7 @@ import {
   type VaultConfig,
 } from "../lib/verify";
 import { checkReceipts, loadWitness, saveWitness } from "../lib/receipts";
-import { ATTESTED_RUN, OUTLAYER_ACCOUNTS, OUTLAYER_API, V2_PROGRAM, V2_VAULT, judgeAttestedRun, judgeOutlayerKeys, judgeProgramBytes, judgeVaultProgram, sha256Hex, type AttestationRecord, type ProgramSetup } from "../lib/v2beta";
+import { ATTESTED_RUN, KEYLESS_POKE, OUTLAYER_ACCOUNTS, OUTLAYER_API, V2_PROGRAM, V2_VAULT, judgeAttestedRun, judgeKeylessPoke, judgeOutlayerKeys, judgeProgramBytes, judgeVaultProgram, sha256Hex, type AttestationRecord, type PokeTx, type ProgramSetup } from "../lib/v2beta";
 import { Stamp, type StampKind } from "./Stamp";
 import { Button, Card, CopyButton, ExternalLink, Notice, PageHeader, Skeleton, cx } from "./ui";
 
@@ -328,6 +328,36 @@ function MainnetRefusalsCheck({ run, onReport }: { run: number; onReport: Report
   );
 }
 
+/** E4: the keyless v2-beta vault paid a rescue a stranger's poke started, read live from an archival node. */
+function KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }) {
+  // The archival node keeps the poke transaction, which regular nodes drop after a few days, and answers the views too.
+  const rpcUrl = DEPLOYMENTS.find((x) => x.network === "testnet")!.archivalRpcUrl;
+  const { vault, poker, txHash, token, keyDeletedTx } = KEYLESS_POKE;
+  const outcome = useCheck(async () => {
+    const [account, keys, tx] = await Promise.all([rpc<AccountView>(rpcUrl, calls.account(vault)), rpc<Keys>(rpcUrl, calls.keys(vault)), rpc<PokeTx>(rpcUrl, calls.tx(txHash, poker))]);
+    const rescue = tx.receipts_outcome
+      ?.flatMap((o) => (o.outcome?.executor_id === vault ? (o.outcome.logs ?? []) : []))
+      .find((line) => line.includes('"event":"rescue"'));
+    const depositAddress = rescue ? (JSON.parse(rescue.slice("EVENT_JSON:".length)) as { data: { deposit_address?: string }[] }).data[0]?.deposit_address : undefined;
+    const balance = depositAddress ? viewResult<string>(await rpc<ViewAnswer>(rpcUrl, calls.view(token, "ft_balance_of", { account_id: depositAddress }))) : null;
+    return judgeKeylessPoke(account, keys.keys, tx, balance);
+  }, run);
+  useEffect(() => onReport("v2:keyless-poke", reported(outcome)));
+  return (
+    <CheckCard
+      claim="A stranger's poke, a rescue from a keyless vault"
+      outcome={outcome}
+      rpcUrl={rpcUrl}
+      requests={[calls.account(vault), calls.keys(vault), calls.tx(txHash, poker)]}
+      links={[
+        { label: "The poke", href: nearblocksTx(txHash, "testnet") },
+        { label: "The vault's last key deleted", href: nearblocksTx(keyDeletedTx, "testnet") },
+        { label: "OutLayer's record", href: `${OUTLAYER_API}/attestations/by-request/${KEYLESS_POKE.requestId}` },
+      ]}
+    />
+  );
+}
+
 /** v2-beta: the pinned program, its attested run, OutLayer's keys and the vault's pin. */
 function V2BetaChecks({ run, onReport }: { run: number; onReport: Report }) {
   const rpcUrl = DEPLOYMENTS.find((x) => x.network === "testnet")!.rpcUrl;
@@ -395,6 +425,7 @@ function V2BetaChecks({ run, onReport }: { run: number; onReport: Report }) {
       ) : (
         <CheckCard claim="The vault pins this program" outcome={vault} rpcUrl={rpcUrl} requests={[calls.view(V2_VAULT, "get_program")]} links={[{ label: V2_VAULT, href: nearblocksAccount(V2_VAULT, "testnet") }]} />
       )}
+      <KeylessPokeCheck run={run} onReport={onReport} />
     </div>
   );
 }
@@ -647,7 +678,7 @@ export function VerifyView() {
     setStates((current) => (current[key] === state ? current : { ...current, [key]: state }));
   }, []);
   const values = Object.values(states);
-  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 10;
+  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 11;
   const counted = expected - values.filter((v) => v === "nothing to check").length;
   const count = (v: Reported) => values.filter((s) => s === v).length;
   const pending = expected - values.length + count("checking");

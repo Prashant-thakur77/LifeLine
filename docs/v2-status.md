@@ -69,13 +69,24 @@ The crate has 74 tests. CI runs them in its own `health-check` job (`cargo test 
 | C2 | `new_with_program(tokens, quote_signer, setup)` and `get_program`: OutLayer account, the program pin (hash, target, 1 to 3 mirrors), limits, `hl_api`, testnet `secrets_ref`, `poke_min_deposit`, all checked at init and stored under their own key, so the v1 state layout is unchanged | merged, #70 |
 | C7 | `allow_poke` in `PolicyInput`, optional and off unless asked for, stored per user under its own key | merged, #72 |
 | C3 | `poke(user, mirror)`: every pre-check a refusal code; the input built from chain state only; `request_execution` with all the unreserved gas and the poker as payer. An independent review found four problems, all fixed before merging: the deposit is capped at 4× the minimum, the callback no longer takes half the spare gas, a stale poke's late callback still settles it, and a refusal at OutLayer's door frees the user's 30 s | merged, #73 |
-| C4 | `on_health_result`: never panics after clearing the pending poke; checks the answer's user, address and freshness, recomputes health itself, then runs `check_rescue`; `rescue` gains `via: "poke"` | **PR #75, waiting for Soham's "approved"** |
-| C5 | A mock OutLayer and sandbox tests of a whole poke: USDC at the deposit address, the vault keeps none of the poker's NEAR, the callback burns about 4 Tgas of its 80 | **PR #76, waiting for Soham's "approved"** |
-| C6 | Sandbox: paying someone else, a redirected genuine quote, a quote from another key, an answer for another user and a reused deposit address, each refused with nothing moved | **PR #77, waiting for Soham's "approved"** |
+| C4 | `on_health_result`: never panics after clearing the pending poke; checks the answer's user, address and freshness, recomputes health itself, then runs `check_rescue`; `rescue` gains `via: "poke"`. Before merging, at Soham's request, it checks `allow_poke` again just before `check_rescue` (the user may switch pokes off while one is in flight), with a unit test that fails without it | approved by Soham on 2 December 2026, merged, #75 |
+| C5 | A mock OutLayer and sandbox tests of a whole poke: USDC at the deposit address, the vault keeps none of the poker's NEAR, the callback burns about 4 Tgas of its 80 | approved 2 December 2026, merged, #76 |
+| C6 | Sandbox: paying someone else, a redirected genuine quote, a quote from another key, an answer for another user and a reused deposit address, each refused with nothing moved | approved 2 December 2026, merged, #77 |
 | D1 | `pnpm v2-beta check`, `init-args` and `poke` | merged, #78 |
 | D2 | /verify: the program's bytes hashed in the browser (proven), the attested run (trusted, with the `outlayer-verify` command), OutLayer's keys live (R1), and the vault's pin once it's deployed | merged, #79, live |
 
-E1 to E5 wait for C4 to C6, and E2 (deleting the vault's key) for Soham's "approved".
+### The keyless testnet deploy: E1–E5
+
+Everything is in [research/v2/KEYLESS-POKE.md](../research/v2/KEYLESS-POKE.md), with every transaction.
+
+| Step | What | State |
+| --- | --- | --- |
+| E1 | `lifeline-v2beta.testnet` created through the faucet ([`Ch1JUp8j…`](https://testnet.nearblocks.io/txns/Ch1JUp8jniLyHoVoGQbwsutqvsiBtZRhCT72mRqPNqLJ)), then the reproducible build of `468a6b6` (code hash `7qWz9VGfT9NSgZPD5MT66phUTJog4u8d1V3TWoNCP3aE`) deployed with `new_with_program`, pinned to `4a4299fb…209b` ([`8T7HP9vy…`](https://testnet.nearblocks.io/txns/8T7HP9vywrBbVYpfYYqYtEKycPrVoSqttcosdCzmRWZc)) | done, 2 December 2026 |
+| E3 | `alice.lifeline-team.testnet`: 10 test USDC reserve, `allow_poke: true`, trigger 2.5 set above her Hyperliquid testnet address's health (a public trader's, at about 1.9) on purpose (#81) | done |
+| Rehearsal | One poke from `lifeline-runner.testnet` with the key still on: `rescue`, `via: "poke"`, 3 test USDC at the deposit address, poker refunded ([`8pXp6HiR…`](https://testnet.nearblocks.io/txns/8pXp6HiR6vcXT7Td3qLNWCXRvAFQJsLdsvFx5GCzpUhA)) | done |
+| E2 | Code hash and `get_program` read back, then the vault's only key deleted ([`AeUWiZ3q…`](https://testnet.nearblocks.io/txns/AeUWiZ3qSds2M9uF2ph8mJYJ3BntLfiPiK6cnMBtLyqX)); `view_access_key_list` is `[]`. Approved by Soham on 2 December 2026 | done |
+| E4 | The official poke, from `lifeline-e4-poker.testnet` on the keyless vault ([`F4UdQ8mo…`](https://testnet.nearblocks.io/txns/F4UdQ8mov38HrtMKj4ovRYD4arShhHSAkJPMw7Fx4uuk)): `rescue`, `via: "poke"`, 3 test USDC, poker refunded; `outlayer-verify` PROVEN, task 423685 ([bundle](../research/v2/e4-attestation-bundle.json)) | done |
+| E5 | The write-up, a verify-page card for the keyless poke-rescue, changelog v1.15.0 | this PR |
 
 ## What's next for you
 
