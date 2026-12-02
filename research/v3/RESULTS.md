@@ -95,14 +95,14 @@ The review's R-I7 left `lifeline-v3b.testnet` with 0.068855974854579395231744 wN
 | | |
 | --- | --- |
 | Program | SHA-256 `f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb`, 569,773 bytes, the reproducible build of #90 after the second review, the same bytes on two builds, served by [FastFS](https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb.wasm). Secret row profile `stand-in-v3d`, condition `Whitelist [lifeline-v3d.testnet]` |
-| Vault | [`lifeline-v3d.testnet`](https://testnet.nearblocks.io/address/lifeline-v3d.testnet), code hash **`AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv`**: `cargo near build reproducible-wasm` of `f3313fc` (#91), 347,864 bytes. Keyless since step I9 (below) |
+| Vault | [`lifeline-v3d.testnet`](https://testnet.nearblocks.io/address/lifeline-v3d.testnet), code hash **`AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv`**: `cargo near build reproducible-wasm` of `f3313fc` (#91, kept by tag `v3-testnet-f3313fc` since the PR was squash-merged), 347,864 bytes. Keyless since step I9 (below) |
 | Before the poke | reserve 7 test USDC and the 0.0689 wNEAR of dust, moved from v3b through v3c by both withdraw paths and both deposit paths; `rescue_assets` = wNEAR, then USDC; health 1.823, trigger 2.5 |
 | The poke | [`5T9MdVB4…`](https://testnet.nearblocks.io/txns/5T9MdVB48aZmg1Fq3dsLdmDzS62E5vuJTroFHvtHPNm5) from `lifeline-runner.testnet`. The `poke` event offered `nep141:wrap.testnet` (its whole 0.0689) with `fallbacks: [nep141:usdc.lifeline-team.testnet]` |
 | The answer | `rescue` in USDC with `"skipped":["nep141:wrap.testnet"]`, OutLayer task 425508: outlayer-verify **PROVEN**, all five layers PASS, Intel TCB `UpToDate`, input `9293b5b4…0bfa` → output `f58bf70d…f16b` ([bundle](v3d-dust-attestation-bundle.json)) |
 | Paid | 3 test USDC to `a4d2b3b9…967f` inside the verifier (`mt_balance_of` 3000000), `via: "poke"`. After it: reserve 4 USDC and the same 0.0689 wNEAR, `get_totals` equal to the vault's balance on the verifier for both |
 | The poker | attached 0.03 NEAR, got 0.026618 back: 0.025618 from OutLayer, 0.001 from the vault (it keeps 0.002 for the records) |
 
-`lifeline-v3c.testnet` ran I7's first builds (vault `45pzmedE2vYbEK7JKv7sS1suCTMc66NQpwgm8zPMQa9t` of `d75c032`, program `5d1be248…97ad`). Its program's FastFS upload ([`CjKkWfia…`](https://testnet.nearblocks.io/txns/CjKkWfiaaqqeMzLrSewjQ7Be7QbkhSHXXPFSXQk1vRX6), final, with the whole payload) was never served: still 404 after 35 minutes, while the next upload was served within minutes. A vault's program is fixed at init, so v3c can't be poked; the reserve moved on through it. A second independent review of I7 found nothing critical or important and six minor points, all fixed before v3d: the program drops `skipped` before it would ever drop a rescue to fit 2048 bytes, checks a fallback's price twin only when it reaches it, and calls an asset dust only when its whole reserve is spent; the vault offers at most 5 assets (the program's limit), keeps I4's input field order, and keeps poke state under a new key, `poke2:`.
+`lifeline-v3c.testnet` ran I7's first builds (vault `45pzmedE2vYbEK7JKv7sS1suCTMc66NQpwgm8zPMQa9t` of `d75c032`, tag `v3-testnet-d75c032`, program `5d1be248…97ad`). Its program's FastFS upload ([`CjKkWfia…`](https://testnet.nearblocks.io/txns/CjKkWfiaaqqeMzLrSewjQ7Be7QbkhSHXXPFSXQk1vRX6), final, with the whole payload) was never served: still 404 after 35 minutes, while the next upload was served within minutes. A vault's program is fixed at init, so v3c can't be poked; the reserve moved on through it. A second independent review of I7 found nothing critical or important and six minor points, all fixed before v3d: the program drops `skipped` before it would ever drop a rescue to fit 2048 bytes, checks a fallback's price twin only when it reaches it, and calls an asset dust only when its whole reserve is spent; the vault offers at most 5 assets (the program's limit), keeps I4's input field order, and keeps poke state under a new key, `poke2:`.
 
 | I7 transaction | |
 | --- | --- |
@@ -132,6 +132,7 @@ On 2 December 2026 `lifeline-v3d.testnet` lost its last key, and a minute later 
 ## Check it yourself
 
 ```sh
+git checkout v3-testnet-f3313fc && cd contracts/vault-intents && cargo near build reproducible-wasm   # v3d's code hash AfN4ZSyC…Mjfcv
 outlayer-verify bundle research/v3/v3d-keyless-attestation-bundle.json --offline   # I9: the keyless vault's poke
 outlayer-verify bundle research/v3/v3d-dust-attestation-bundle.json --offline   # I7: dust passed over
 pnpm v3 check     # the verifier copy's code hash (mainnet's), the vault's build, program, reserve, totals and intents balances
