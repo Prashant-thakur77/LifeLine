@@ -33,6 +33,9 @@ pub struct Expected<'a> {
     pub asset: &'a str,
     /// Whether `asset` is the vault's USD stablecoin, `assets[0]`.
     pub usd_asset: bool,
+    /// Whether another asset's quote must state its dollar value (`amountInUsd`): on the keeper
+    /// path, where the caller chose the quote and could have added an app fee.
+    pub need_usd_price: bool,
     pub amount: u128,
     pub deposit_address: &'a str,
     pub hl_address: &'a str,
@@ -45,12 +48,17 @@ pub struct Quoted {
     pub amount_out: u128,
     pub min_amount_out: u128,
     pub withdraw_fee: u128,
+    /// 1Click's signed `amountInUsd`, in 6-decimal USDC, when the quote states it.
+    pub in_usd: Option<u128>,
 }
 
 impl Quoted {
-    /// The rescue's value in 6-decimal USDC at 1Click's signed price: what goes in, before the fee.
+    /// The rescue's value in 6-decimal USDC at 1Click's signed price: what goes in, before the
+    /// fee, or the signed dollar value of what goes in if that is more (an app fee lowers
+    /// `amountOut` but not `amountInUsd`), so the caps count what leaves the reserve.
     pub fn value_in_usd(&self) -> u128 {
-        self.amount_out.saturating_add(self.withdraw_fee) / OUT_UNITS_PER_IN
+        let delivered = self.amount_out.saturating_add(self.withdraw_fee) / OUT_UNITS_PER_IN;
+        delivered.max(self.in_usd.unwrap_or(0))
     }
 
     /// The least that reaches Hyperliquid, in 6-decimal USDC.
@@ -130,6 +138,16 @@ fn units(fields: &Map<String, Value>, name: &str) -> Option<u128> {
     text(fields, name).filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.parse().ok())
 }
 
+/// "6.260000000000" in 6-decimal units, rounded down. Anything but digits and one point is None.
+pub fn usd_units(text: &str) -> Option<u128> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || !fraction.bytes().all(|b| b.is_ascii_digit()) || whole.len() > 20 {
+        return None;
+    }
+    let micros: u128 = format!("{:0<6}", &fraction[..fraction.len().min(6)]).parse().ok()?;
+    whole.parse::<u128>().ok()?.checked_mul(1_000_000)?.checked_add(micros)
+}
+
 /// Every reason the quote doesn't fit the rescue, as one message, or what it delivers.
 pub fn check(payload: &str, expected: &Expected) -> Result<Quoted, String> {
     let value: Value = serde_json::from_str(payload).map_err(|_| "the quote isn't JSON".to_string())?;
@@ -185,7 +203,18 @@ pub fn check(payload: &str, expected: &Expected) -> Result<Quoted, String> {
             if out == 0 {
                 problems.push("it delivers nothing");
             }
-            Some(Quoted { amount_out: out, min_amount_out: min, withdraw_fee: fee })
+            let in_usd = text(fields, "amountInUsd").and_then(usd_units);
+            if !expected.usd_asset {
+                match in_usd {
+                    // An app fee would show here: what reaches Hyperliquid, with the flat fee, against the signed dollar value sent.
+                    Some(in_usd) if value / OUT_UNITS_PER_IN < in_usd / 10_000 * (10_000 - MAX_PRICE_LOSS_BPS) => {
+                        problems.push("it delivers too little for the dollar value sent");
+                    }
+                    None if expected.need_usd_price => problems.push("it doesn't state the dollar value sent"),
+                    _ => {}
+                }
+            }
+            Some(Quoted { amount_out: out, min_amount_out: min, withdraw_fee: fee, in_usd })
         }
         _ => {
             problems.push("its amounts can't be read");

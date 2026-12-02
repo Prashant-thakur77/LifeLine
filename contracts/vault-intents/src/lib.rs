@@ -334,6 +334,9 @@ impl Vault {
     /// Credits what the verifier accepted of a forwarded deposit; the rest goes back to the user.
     #[private]
     pub fn on_forwarded(&mut self, user: AccountId, asset: String, amount: U128) -> U128 {
+        // A failed `ft_transfer_call` counts as nothing used: the token refunds the user from the
+        // vault's own NEP-141 balance, which holds this deposit unless the verifier took it and the
+        // token's own resolve then failed (it has a fixed 5 Tgas; the vault sends 60).
         let used = match single_result() {
             Some(Ok(bytes)) => near_sdk::serde_json::from_slice::<U128>(&bytes).map_or(0, |used| used.0.min(amount.0)),
             _ => 0,
@@ -562,6 +565,8 @@ impl Vault {
             user: r.user.as_str(),
             asset: &r.asset,
             usd_asset,
+            // A keeper chose this quote; a poke's comes from the pinned program, which adds no app fee.
+            need_usd_price: keeper.is_some() && !usd_asset,
             amount: r.amount.0,
             deposit_address: r.deposit_address.as_str(),
             hl_address: &policy.hl_address,

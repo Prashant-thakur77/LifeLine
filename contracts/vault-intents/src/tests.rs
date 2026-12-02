@@ -68,10 +68,20 @@ fn iso(ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z", rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000)
 }
 
-/// The 8-decimal amount 1Click would deliver: USDC at 1:1 less the fee and 1 bp; wNEAR at 3.10 USD.
+/// The 8-decimal value of what goes in: USDC at 1:1; wNEAR at 3.10 USD.
+fn value_for(asset: &str, amount: u128) -> u128 {
+    if asset == USDC { amount * 100 } else { amount * 310 / (NEAR_1 / 1_000_000) }
+}
+
+/// The 8-decimal amount 1Click would deliver: the value less the fee and 1 bp.
 fn out_for(asset: &str, amount: u128) -> u128 {
-    let value = if asset == USDC { amount * 100 } else { amount * 310 / (NEAR_1 / 1_000_000) };
+    let value = value_for(asset, amount);
     value.saturating_sub(FEE).saturating_sub(value / 10_000)
+}
+
+/// `amountInUsd` as 1Click writes it, from an 8-decimal value.
+fn usd_text(value_8dp: u128) -> String {
+    format!("{}.{:06}000000", value_8dp / 100_000_000, value_8dp / 100 % 1_000_000)
 }
 
 /// What 1Click would sign for Alice's rescue in NEAR Intents, quoted 5 s before `now`.
@@ -81,6 +91,7 @@ fn quote_json(now: u64, asset: &str, amount: u128, recipient: &str, deposit: &st
         "amount": amount.to_string(),
         "amountIn": amount.to_string(),
         "amountOut": out.to_string(),
+        "amountInUsd": usd_text(value_for(asset, amount)),
         "withdrawFee": FEE.to_string(),
         "deadline": iso(now / 1_000_000 + 300_000),
         "depositAddress": deposit,
@@ -459,9 +470,9 @@ fn a_wnear_rescue_counts_at_one_clicks_signed_price() {
     rescue(&mut vault, now, WNEAR, 2 * NEAR_1, "q-wnear");
     assert_eq!(reserve(&vault, WNEAR), 8 * NEAR_1);
     let logged = event("rescue");
-    let expected = (out_for(WNEAR, 2 * NEAR_1) + FEE) / 100;
-    assert_eq!(logged["usd_value"], expected.to_string());
-    assert!((6_190_000..=6_200_000).contains(&expected), "2 wNEAR at 3.10 is about 6.2 USD: {expected}");
+    // The signed dollar value sent (6.20), which is more than what's delivered plus the flat fee (6.19938).
+    assert!((out_for(WNEAR, 2 * NEAR_1) + FEE) / 100 < 6_200_000);
+    assert_eq!(logged["usd_value"], "6200000");
     // 25 USD per rescue: 9 wNEAR (about 27.9 USD) is over it, though the amount in wNEAR units is not comparable.
     let why = refusal(|| rescue(&mut vault, now + 10 * MINUTE_NS, WNEAR, 9 * NEAR_1, "q-wnear-big"));
     assert_eq!(code(why), "OVER_PER_RESCUE");
@@ -568,10 +579,12 @@ fn a_usdc_quote_that_delivers_too_little_is_refused_but_another_assets_price_is_
     let payload = q.to_string();
     let message = refusal(|| rescue_quoted(&mut vault, now, USDC, 3 * USDC_1, &deposit, &payload, &sign(&payload))).unwrap();
     assert!(message.contains("delivers too little"), "{message}");
-    // wNEAR at any signed price passes the price check; the dollar caps still bound it.
+    // wNEAR at whatever price 1Click signs passes, as long as what it delivers matches the dollar
+    // value it states; the dollar caps still bound it.
     let mut q = quote_json(now, WNEAR, NEAR_1, HL, &deposit);
     q["amountOut"] = json!("200000000");
     q["minAmountOut"] = json!("198000000");
+    q["amountInUsd"] = json!(usd_text(200_000_000 + FEE));
     let payload = q.to_string();
     rescue_quoted(&mut vault, now, WNEAR, NEAR_1, &deposit, &payload, &sign(&payload));
     assert_eq!(event("rescue")["usd_value"], ((200_000_000 + FEE) / 100).to_string());
@@ -579,6 +592,7 @@ fn a_usdc_quote_that_delivers_too_little_is_refused_but_another_assets_price_is_
     let mut q = quote_json(now + 3 * MINUTE_NS, WNEAR, NEAR_1 / 10, HL, &deposit_for("tiny"));
     q["amountOut"] = json!("10000000");
     q["minAmountOut"] = json!("9900000");
+    q["amountInUsd"] = json!(usd_text(10_000_000 + FEE));
     let payload = q.to_string();
     let message = refusal(|| rescue_quoted(&mut vault, now + 3 * MINUTE_NS, WNEAR, NEAR_1 / 10, &deposit_for("tiny"), &payload, &sign(&payload))).unwrap();
     assert!(message.contains("more than a fifth"), "{message}");
@@ -782,4 +796,59 @@ fn needed_rounds_up_and_is_zero_at_the_target() {
     assert_eq!(reading(100.0, 50.0000001).needed_usd(2.0), 1);
     let unknown = poke::Reading { decision: "rescue".into(), observed_at_ms: 0, health: None, account_value: None, maintenance_margin: None };
     assert_eq!(unknown.needed_usd(2.0), u128::MAX);
+}
+
+// ---- Review fixes, 2 December 2026 ----
+
+#[test]
+fn a_keeper_cant_skim_an_app_fee_from_another_asset() {
+    // 8 wNEAR at 3.10 is 24.80 USD; an app fee of 500 bps lowers amountOut but not amountInUsd.
+    let now = START + MINUTE_NS;
+    let deposit = deposit_for("skim");
+    let mut vault = vault_with(0, 10 * NEAR_1);
+    let mut q = quote_json(now, WNEAR, 8 * NEAR_1, HL, &deposit);
+    let out = out_for(WNEAR, 8 * NEAR_1) * 95 / 100;
+    q["amountOut"] = json!(out.to_string());
+    q["minAmountOut"] = json!((out - out / 100).to_string());
+    let payload = q.to_string();
+    let message = refusal(|| rescue_quoted(&mut vault, now, WNEAR, 8 * NEAR_1, &deposit, &payload, &sign(&payload))).unwrap();
+    assert!(message.contains("too little for the dollar value sent"), "{message}");
+    // Without its dollar value the keeper's quote can't be checked, so it is refused.
+    let mut q = quote_json(now, WNEAR, 2 * NEAR_1, HL, &deposit);
+    q.as_object_mut().unwrap().remove("amountInUsd");
+    let payload = q.to_string();
+    let message = refusal(|| rescue_quoted(&mut vault, now, WNEAR, 2 * NEAR_1, &deposit, &payload, &sign(&payload))).unwrap();
+    assert!(message.contains("doesn't state the dollar value"), "{message}");
+    assert_eq!(reserve(&vault, WNEAR), 10 * NEAR_1);
+}
+
+#[test]
+fn the_caps_count_the_signed_dollar_value_when_it_is_more() {
+    let quoted = quote::Quoted { amount_out: 2_000_000_000, min_amount_out: 1_980_000_000, withdraw_fee: FEE, in_usd: Some(25_000_000) };
+    assert_eq!(quoted.value_in_usd(), 25_000_000);
+    let quoted = quote::Quoted { in_usd: None, ..quoted };
+    assert_eq!(quoted.value_in_usd(), (2_000_000_000 + FEE) / 100);
+    assert_eq!(quote::usd_units("6.260000000000"), Some(6_260_000));
+    assert_eq!(quote::usd_units("24"), Some(24_000_000));
+    for bad in ["", ".5", "1e3", "-1", "1.2.3", "abc"] {
+        assert_eq!(quote::usd_units(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_pokes_quote_needs_no_dollar_value_and_the_vault_keeps_the_records_storage() {
+    // The pinned program adds no app fee, so its stand-in quote may omit amountInUsd.
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(0, 10 * NEAR_1, vec![WNEAR]);
+    let mut a = answer(now, WNEAR, "100", "80", 8 * NEAR_1, "w-nousd");
+    let mut q: Value = near_sdk::serde_json::from_str(a["rescue"]["quote"].as_str().unwrap()).unwrap();
+    q.as_object_mut().unwrap().remove("amountInUsd");
+    let quote = q.to_string();
+    a["rescue"]["signature"] = json!(sign(&quote));
+    a["rescue"]["quote"] = json!(quote);
+    let outcome = poke_and_settle(&mut vault, now, &a);
+    assert!(matches!(outcome, PromiseOrValue::Promise(_)));
+    drop(outcome);
+    assert_eq!(reserve(&vault, WNEAR), 2 * NEAR_1);
+    assert_eq!(poke::POKE_HELD.as_yoctonear() - poke::RESCUE_STORAGE.as_yoctonear(), NearToken::from_millinear(1).as_yoctonear());
 }
