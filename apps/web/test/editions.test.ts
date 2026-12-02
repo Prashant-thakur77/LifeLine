@@ -18,10 +18,11 @@ test("the latest edition is the newest release in CHANGELOG.md", () => {
   expect(latestEdition().tag).toBe(releases[0]!.tag);
 });
 
-test("an unpublished edition is never shown, and v3 waits for approval", () => {
-  const shown = publishedEditions().map((e) => e.tag);
-  expect(shown).not.toContain("v3-intents");
-  expect(EDITIONS.find((e) => e.tag === "v3-intents")?.published).toBe(false);
+test("an unpublished edition is never shown, and v3 is published as v1.16.0 after Soham's approval", () => {
+  expect(EDITIONS.find((e) => e.tag === "v3-intents")).toBeUndefined();
+  expect(latestEdition().tag).toBe("v1.16.0");
+  expect(latestEdition().caveat).toMatch(/testnet/);
+  expect(latestEdition().caveat).toMatch(/plain account/);
   const only = (published: boolean): Edition[] => [{ ...EDITIONS[1]!, tag: "v9.9.9", date: "2099-01-01", published }, EDITIONS[1]!];
   expect(latestEdition(only(false)).tag).toBe(EDITIONS[1]!.tag);
   expect(latestEdition(only(true)).tag).toBe("v9.9.9");

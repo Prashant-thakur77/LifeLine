@@ -52,6 +52,7 @@ import {
 } from "../lib/verify";
 import { checkReceipts, loadWitness, saveWitness } from "../lib/receipts";
 import { ATTESTED_RUN, KEYLESS_POKE, OUTLAYER_ACCOUNTS, OUTLAYER_API, V2_PROGRAM, V2_VAULT, judgeAttestedRun, judgeKeylessPoke, judgeOutlayerKeys, judgeProgramBytes, judgeVaultProgram, sha256Hex, type AttestationRecord, type PokeTx, type ProgramSetup } from "../lib/v2beta";
+import { MAINNET_SETTLEMENT, V3_KEYLESS_POKE, judgeMainnetSettlement, judgeV3KeylessPoke, type LedgerUpdate, type OneClickStatus } from "../lib/v3";
 import { Stamp, type StampKind } from "./Stamp";
 import { Button, Card, CopyButton, ExternalLink, Notice, PageHeader, Skeleton, cx } from "./ui";
 
@@ -353,6 +354,83 @@ function KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }) 
         { label: "The poke", href: nearblocksTx(txHash, "testnet") },
         { label: "The vault's last key deleted", href: nearblocksTx(keyDeletedTx, "testnet") },
         { label: "OutLayer's record", href: `${OUTLAYER_API}/attestations/by-request/${KEYLESS_POKE.requestId}` },
+      ]}
+    />
+  );
+}
+
+/** I9: the keyless v3 vault paid a stranger's poke inside the verifier, read live from a testnet archival node. */
+function V3KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }) {
+  const rpcUrl = DEPLOYMENTS.find((x) => x.network === "testnet")!.archivalRpcUrl;
+  const P = V3_KEYLESS_POKE;
+  const outcome = useCheck(async () => {
+    const [account, keys, intents, tx] = await Promise.all([
+      rpc<AccountView>(rpcUrl, calls.account(P.vault)),
+      rpc<Keys>(rpcUrl, calls.keys(P.vault)),
+      rpc<AccountView>(rpcUrl, calls.account(P.intents)),
+      rpc<PokeTx>(rpcUrl, calls.tx(P.txHash, P.poker)),
+    ]);
+    const rescue = tx.receipts_outcome
+      ?.flatMap((o) => (o.outcome?.executor_id === P.vault ? (o.outcome.logs ?? []) : []))
+      .find((line) => line.includes('"event":"rescue"'));
+    const depositAddress = rescue ? (JSON.parse(rescue.slice("EVENT_JSON:".length)) as { data: { deposit_address?: string }[] }).data[0]?.deposit_address : undefined;
+    const held = depositAddress ? viewResult<string>(await rpc<ViewAnswer>(rpcUrl, calls.view(P.intents, "mt_balance_of", { account_id: depositAddress, token_id: P.asset }))) : null;
+    return judgeV3KeylessPoke(account, keys.keys, intents, tx, held);
+  }, run);
+  useEffect(() => onReport("v3:keyless-poke", reported(outcome)));
+  return (
+    <CheckCard
+      claim="A stranger's poke, paid inside NEAR Intents by a keyless vault"
+      outcome={outcome}
+      rpcUrl={rpcUrl}
+      requests={[calls.account(P.vault), calls.keys(P.vault), calls.account(P.intents), calls.tx(P.txHash, P.poker)]}
+      links={[
+        { label: "The poke", href: nearblocksTx(P.txHash, "testnet") },
+        { label: "The vault's last key deleted", href: nearblocksTx(P.keyDeletedTx, "testnet") },
+        { label: "OutLayer's record", href: `${OUTLAYER_API}/attestations/by-request/${P.requestId}` },
+      ]}
+    />
+  );
+}
+
+/** The v3 payout path on mainnet: three transactions from an archival node, 1Click's status and Hyperliquid's ledger, all live. */
+function MainnetSettlementCheck({ run, onReport }: { run: number; onReport: Report }) {
+  const rpcUrl = DEPLOYMENTS.find((x) => x.network === "mainnet")!.archivalRpcUrl;
+  const S = MAINNET_SETTLEMENT;
+  const txCalls = [S.registerTx, S.fundTx, S.payTx].map((hash) => calls.tx(hash, S.account));
+  const statusUrl = `https://1click.chaindefuser.com/v0/status?depositAddress=${S.depositAddress}`;
+  const outcome = useCheck(async () => {
+    const [txs, status, ledger] = await Promise.all([
+      Promise.all(txCalls.map((call) => rpc<PokeTx>(rpcUrl, call))),
+      fetch(statusUrl, { signal: AbortSignal.timeout(20_000) }).then(async (r) => {
+        if (!r.ok) throw new Error(`1Click answered ${r.status}.`);
+        return (await r.json()) as OneClickStatus;
+      }),
+      fetch("https://api.hyperliquid.xyz/info", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "userNonFundingLedgerUpdates", user: S.hlAddress, startTime: S.hlTime - 60_000, endTime: S.hlTime + 60_000 }),
+        signal: AbortSignal.timeout(20_000),
+      }).then(async (r) => {
+        if (!r.ok) throw new Error(`Hyperliquid answered ${r.status}.`);
+        return (await r.json()) as LedgerUpdate[];
+      }),
+    ]);
+    return judgeMainnetSettlement(txs, status, ledger);
+  }, run);
+  useEffect(() => onReport("v3:mainnet-settlement", reported(outcome)));
+  return (
+    <CheckCard
+      claim="The payout path works on mainnet"
+      outcome={outcome}
+      rpcUrl={rpcUrl}
+      requests={txCalls}
+      links={[
+        { label: "1. Register on USDC", href: nearblocksTx(S.registerTx, "mainnet") },
+        { label: "2. 3 USDC into intents.near", href: nearblocksTx(S.fundTx, "mainnet") },
+        { label: "3. The mt_transfer payment", href: nearblocksTx(S.payTx, "mainnet") },
+        { label: "1Click's status", href: statusUrl },
+        { label: "The credit on Hyperliquid", href: `https://app.hyperliquid.xyz/explorer/tx/${S.hlCredit}` },
       ]}
     />
   );
@@ -678,7 +756,7 @@ export function VerifyView() {
     setStates((current) => (current[key] === state ? current : { ...current, [key]: state }));
   }, []);
   const values = Object.values(states);
-  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 11;
+  const expected = DEPLOYMENTS.reduce((n, d) => n + (d.refusal ? 5 : 4), 0) + 13;
   const counted = expected - values.filter((v) => v === "nothing to check").length;
   const count = (v: Reported) => values.filter((s) => s === v).length;
   const pending = expected - values.length + count("checking");
@@ -763,6 +841,22 @@ export function VerifyView() {
           <span className="text-[13px] text-muted">In progress. Anyone will be able to start a rescue check; a pinned program run through OutLayer decides; the vault checks its answer.</span>
         </div>
         <V2BetaChecks run={run} onReport={onReport} />
+      </section>
+
+      <section id="v3" className="mb-14 scroll-mt-28" aria-labelledby="v3-title">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="v3-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
+            v3: reserves inside NEAR Intents
+          </h2>
+          <span className="text-[13px] text-muted">Added on 3 December 2026. The vault runs on testnet; its payout path is checked on mainnet.</span>
+        </div>
+        <p className="mb-5 max-w-3xl text-[14.5px] leading-relaxed text-body">
+          v3 keeps every reserve inside the NEAR Intents verifier and pays a rescue with a plain mt_transfer into a 1Click deposit address. On testnet the verifier is a copy of mainnet&apos;s exact intents.near contract, since there is no testnet one. The mainnet card checks a 3 USDC payment made the vault&apos;s way, by a plain account.
+        </p>
+        <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
+          <V3KeylessPokeCheck run={run} onReport={onReport} />
+          <MainnetSettlementCheck run={run} onReport={onReport} />
+        </div>
       </section>
 
       <section className="mb-14" aria-labelledby="log-title">
