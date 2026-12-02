@@ -4,7 +4,7 @@ Step I5 of [docs/v3-intents.md](../../docs/v3-intents.md), 2 December 2026, all 
 
 ## Said plainly
 
-- **There is no intents.near on testnet**, so `lifeline-intents.testnet` is a copy: mainnet intents.near's exact bytes (code hash `BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk`, the same on both chains), initialised with no fee and no roles. Nobody at NEAR Intents runs it, and 1Click doesn't watch it, so a rescue ends with the test tokens in the deposit address's balance on this copy. Whether 1Click settles a plain `mt_transfer` into an INTENTS deposit address on mainnet is still unconfirmed (design §2, R-I2).
+- **There is no intents.near on testnet**, so `lifeline-intents.testnet` is a copy: mainnet intents.near's exact bytes (code hash `BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk`, the same on both chains), initialised with no fee and no roles. The contract is MIT-licensed by NEAR Foundation; its notice is in [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES). Nobody at NEAR Intents runs it, and 1Click doesn't watch it, so a rescue ends with the test tokens in the deposit address's balance on this copy. Whether 1Click settles a plain `mt_transfer` into an INTENTS deposit address on mainnet is still unconfirmed (design §2, R-I2).
 - **The trigger was set above the account's health on purpose**, as in v2-beta's E4: the policy names a public Hyperliquid testnet trader's address (`0xb3fc…2654`, health about 1.8), with trigger 2.5. The quotes are signed by the team's testnet stand-in for 1Click.
 - **wNEAR is priced from mainnet**: the program's dry quote asks 1Click for `nep141:wrap.near`, the mainnet twin of `wrap.testnet`.
 

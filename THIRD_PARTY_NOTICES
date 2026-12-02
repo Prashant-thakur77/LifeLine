@@ -1,0 +1,34 @@
+Third-party notices
+
+This file lists third-party software that Lifeline runs or deploys but does not include
+in its own source, with that software's licence notice.
+
+NEAR Intents verifier (intents.near)
+Source:  https://github.com/near/intents, commit 16d04f6 (v0.4.5)
+Code hash on NEAR mainnet: BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk
+Used by: scripts/intents-wasm.mjs reads the compiled contract from mainnet intents.near
+(view_code, no transaction) for contracts/vault-intents' sandbox tests, and the same bytes
+are deployed unchanged at lifeline-intents.testnet (research/v3/RESULTS.md). The wasm is
+not committed to this repository.
+
+MIT License
+
+Copyright (c) 2025 NEAR Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

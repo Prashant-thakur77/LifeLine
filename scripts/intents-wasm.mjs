@@ -3,7 +3,8 @@
 // 16d04f6), for the v3 vault's sandbox tests (docs/v3-intents.md §5). There is no testnet
 // intents.near, so the tests deploy the real contract locally. The bytes are read with the
 // RPC's `view_code`, a read that sends no transaction, and refused unless their SHA-256 is
-// the one below (its base58 is intents.near's code hash). They aren't committed.
+// the one below (its base58 is intents.near's code hash). They aren't committed. The
+// contract is MIT-licensed by NEAR Foundation: its notice is in THIRD_PARTY_NOTICES.
 //
 //   node scripts/intents-wasm.mjs    prints the cached file's path, fetching it the first time
 import { createHash } from "node:crypto";
