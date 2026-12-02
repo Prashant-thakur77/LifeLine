@@ -1,6 +1,6 @@
 # 1Click settles a plain `mt_transfer` into an INTENTS deposit address (mainnet)
 
-On 2 December 2026, 18:02 UTC, 3 USDC held inside `intents.near` was paid to a live 1Click INTENTS deposit address with a plain NEP-245 `mt_transfer`, the same call the v3 vault (`contracts/vault-intents`, `send_rescue`) makes. 1Click settled it: **2.683794 USDC reached the Hyperliquid perps balance 44.9 s after the payment**, and 1Click reported `SUCCESS` at 102.6 s. Nothing was refunded.
+On 2 December 2026, 18:02 UTC, 3 USDC held inside `intents.near` was paid to a live 1Click INTENTS deposit address with a plain NEP-245 `mt_transfer`, the same call the v3 vault (`contracts/vault-intents`, `send_rescue`) makes. 1Click settled it: **2.683794 USDC reached the Hyperliquid perps balance 43.2 s after the payment's block**, by Hyperliquid's ledger time, and 1Click reported `SUCCESS` at 102.6 s. Nothing was refunded.
 
 This closes the open question R-I2 in [docs/v3-intents.md](../../docs/v3-intents.md): on testnet the vault can only pay the stand-in settler, because 1Click has no testnet.
 
@@ -24,14 +24,14 @@ This closes the open question R-I2 in [docs/v3-intents.md](../../docs/v3-intents
 | `mt_transfer` of 3 USDC on `intents.near` to deposit address `52a94c1d…3174`, 1 yoctoNEAR, 20 Tgas | 18:02:11.2, block 227249456 | [`7SL7qocA…`](https://nearblocks.io/txns/7SL7qocAFqkziMV8xW9iqESQjCgyDKvABqLSH1QMp5ZD) |
 | 1Click status `PENDING_DEPOSIT` | +4.7 s | |
 | 1Click status `PROCESSING` | +7.3 s | |
-| Hyperliquid perps balance 4.146673 → 6.830467 USDC | +44.9 s | [`0x9c847ca2…`](https://app.hyperliquid.xyz/explorer/tx/0x9c847ca22e54ddbfe37be81885aeba5aef453e9405c90c6664f9727bdb628ab3) |
+| Hyperliquid credits 2.683794 USDC to the perps balance (18:02:54.4 on Hyperliquid's ledger), seen by the script as 4.146673 → 6.830467 USDC | +43.2 s on Hyperliquid's clock, +44.9 s seen | [`0x3185a1d1…`](https://app.hyperliquid.xyz/explorer/tx/0x3185a1d1d7a5e50232ff044a1750ed010100b9b772a903d4d54e4d2496a9beec) |
 | 1Click status `SUCCESS` | +102.6 s | |
 
-1Click's final status for the deposit address: `amountIn` 3000000, `amountOut` 268379400 (2.683794 USDC), `withdrawFee` 31530000 (0.3153 USDC), `slippage` 0, `refundedAmount` 0. Its intent hashes were `3LGSvXLFGQvRNQPDrsHcv41ApxubV6RLAMpHX2QChqik` and `CRRs6C3RxXC4U9uAYaRwnaxcEC5vbZQzBBsbZU8KTG6s`, and its NEAR transactions `7SL7qocA…` (ours), `EW8Tie1J…`, `5P1XbATM…` and `GsNmTVZf…`.
+1Click's final status for the deposit address: `amountIn` 3000000, `amountOut` 268379400 (2.683794 USDC), `withdrawFee` 31530000 (0.3153 USDC), `slippage` 0, `refundedAmount` 0. Its intent hashes were `3LGSvXLFGQvRNQPDrsHcv41ApxubV6RLAMpHX2QChqik` and `CRRs6C3RxXC4U9uAYaRwnaxcEC5vbZQzBBsbZU8KTG6s`, its NEAR transactions `7SL7qocA…` (ours), `EW8Tie1J…`, `5P1XbATM…` and `GsNmTVZf…`, and its destination hash `0x9c847ca22e54ddbfe37be81885aeba5aef453e9405c90c6664f9727bdb628ab3`.
 
 ## Checked independently
 
-- The Hyperliquid balance rose by 2.683794 USDC, exactly 1Click's `amountOut`, read from Hyperliquid's `clearinghouseState` after the run.
+- The Hyperliquid balance rose by 2.683794 USDC, exactly 1Click's `amountOut`, read from Hyperliquid's `clearinghouseState` after the run. Hyperliquid's `userNonFundingLedgerUpdates` records it as a `send` of 2.683794 USDC, fee 0, from `0x6b9e773128f453f5c2c60935ee2de2cbc5390a24` (the account 1Click paid the mainnet rescue of 14 November from too) to `0x1311…8De0`, hash `0x3185a1d1…beec`.
 - The account's `intents.near` balance is 0 afterwards (`mt_balance_of`), so no part of the 3 USDC was refunded or left behind.
 - 1Click's `/v0/status` still reports `SUCCESS` for `52a94c1d…3174` after the run.
 
