@@ -386,7 +386,7 @@ async fn a_rescue_is_paid_inside_intents_to_the_deposit_address() -> anyhow::Res
     s.deposit(&s.alice, &usdc, 30 * USDC_1).await?.into_result()?;
     let (result, deposit) = s.rescue_usdc(3 * USDC_1).await?;
     assert!(result.is_success(), "{}", failure_text(&result));
-    assert_eq!(result.json::<bool>()?, true);
+    assert!(result.json::<bool>()?);
     assert_eq!(s.mt_balance(deposit.as_str(), &usdc).await?, 3 * USDC_1, "the deposit address holds it inside the verifier");
     assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 27 * USDC_1);
     assert_eq!(s.reserve(&usdc).await?, 27 * USDC_1);
@@ -515,7 +515,7 @@ async fn a_transfer_the_verifier_refuses_is_credited_back() -> anyhow::Result<()
     let deposit = s.vault.id().to_string();
     let text = s.quote(&usdc, 3 * USDC_1, Setup::usdc_out(3 * USDC_1), &deposit).await?.to_string();
     let result = s.rescue_with(&usdc, 3 * USDC_1, &deposit, HL, &text, &sign(&text)).await?;
-    assert_eq!(result.json::<bool>()?, false, "the rescue resolves to false");
+    assert!(!result.json::<bool>()?, "the rescue resolves to false");
     assert_eq!(s.reserve(&usdc).await?, 30 * USDC_1);
     assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 30 * USDC_1);
     let rescues: Value = s.vault.view("get_rescues").args_json(json!({ "user": s.alice.id() })).await?.json()?;
@@ -709,5 +709,42 @@ async fn a_wnear_poke_is_paid_inside_intents_and_the_vault_keeps_only_the_record
     // The vault keeps 0.002 NEAR of the poke for the records it wrote.
     let kept = s.vault.as_account().view_account().await?.balance.as_yoctonear().saturating_sub(vault_before);
     assert!(kept.abs_diff(NearToken::from_millinear(2).as_yoctonear()) < NearToken::from_micronear(100).as_yoctonear(), "the vault kept {kept}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn r_i7_wnear_dust_ahead_of_usdc_doesnt_stop_a_poke() -> anyhow::Result<()> {
+    let s = Setup::new().await?;
+    let (usdc, wnear) = (s.usdc_asset(), s.wnear_asset());
+    s.deposit(&s.alice, &usdc, 30 * USDC_1).await?.into_result()?;
+    // 0.001 wNEAR, far under the smallest rescue, ordered ahead of USDC.
+    s.deposit(&s.alice, &wnear, NEAR_1 / 1000).await?.into_result()?;
+    s.set_policy(json!({ "rescue_assets": [wnear, usdc] })).await?;
+    let now = s.now_ms().await?;
+    let deposit = fresh_address();
+    let quote = s.quote(&usdc, 25 * USDC_1, Setup::usdc_out(25 * USDC_1), &deposit).await?.to_string();
+    // The program passed over the wNEAR dust and priced USDC, the next asset.
+    let answer = json!({
+        "v": 1, "user": s.alice.id(), "hl_address": HL, "observed_at_ms": now - 1_000,
+        "account_value": "100", "maintenance_margin": "80", "health": "1.25", "decision": "rescue", "reason": "under the trigger on both reads",
+        "skipped": [wnear],
+        "rescue": { "token": s.usdc.id(), "amount": (25 * USDC_1).to_string(), "deposit_address": deposit, "recipient": HL,
+            "quote_id": format!("stand-in-{}", &deposit[..16]), "quote": quote, "signature": sign(&quote) },
+    });
+    s.outlayer.call("set_answer").args_json(json!({ "answer": answer.to_string(), "refuse": false })).transact().await?.into_result()?;
+    let result = s.poker.call(s.vault.id(), "poke").args_json(json!({ "user": s.alice.id() })).deposit(POKE_DEPOSIT).gas(Gas::from_tgas(300)).transact().await?;
+    assert!(result.is_success(), "{}", failure_text(&result));
+    let input: Value = serde_json::from_str(&s.outlayer.view("get_last_request").await?.json::<String>()?)?;
+    let program_input: Value = serde_json::from_str(input["input_data"].as_str().unwrap())?;
+    assert_eq!(program_input["origin_asset"], wnear);
+    assert_eq!(program_input["max_amount"], (NEAR_1 / 1000).to_string());
+    assert_eq!(program_input["fallbacks"], json!([{ "origin_asset": usdc, "max_amount": (25 * USDC_1).to_string(), "min_amount": "2000000" }]));
+    let logs = result.logs().join("\n");
+    assert!(logs.contains("\"via\":\"poke\""), "{logs}");
+    assert_eq!(s.mt_balance(deposit.as_str(), &usdc).await?, 25 * USDC_1, "paid in USDC inside the verifier");
+    assert_eq!(s.reserve(&wnear).await?, NEAR_1 / 1000, "the dust stays");
+    assert_eq!(s.total(&usdc).await?, 5 * USDC_1);
+    assert_eq!(s.mt_balance(s.vault.id(), &usdc).await?, 5 * USDC_1);
+    assert_eq!(s.mt_balance(s.vault.id(), &wnear).await?, NEAR_1 / 1000);
     Ok(())
 }
