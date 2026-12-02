@@ -430,6 +430,8 @@ Running it yourself:
 pnpm --filter keeper sim          # the keeper with a scripted price drop: no wallet, keys or funds
 pnpm --filter keeper live         # the real keeper: reads .env (see .env.example); mainnet also needs KEEPER_ALLOW_MAINNET=yes
 pnpm demo:tidepool                # the Tidepool testnet run: sends 3 test USDC from NEAR_TESTNET_ACCOUNT to HL_TESTNET_ADDRESS
+pnpm settlement check             # mainnet, read-only: the settlement account's balances and a dry INTENTS quote
+pnpm settlement pay --send        # mainnet, real money (3 USDC): a live INTENTS quote paid with mt_transfer on intents.near, watched to the end
 pnpm --filter web dev             # the dashboard at http://localhost:3000
 pnpm --filter keeper cf:dev       # the sim keeper on Cloudflare's runtime, locally
 pnpm --filter web cf:dev          # the built dashboard on Cloudflare's runtime
