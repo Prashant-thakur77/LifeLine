@@ -31,5 +31,6 @@ Next:
 
 - Done: an MCP server, so AI agents can read accounts, run storm tests and prepare policies for a person to sign ([docs/agents.md](docs/agents.md)).
 - An SDK for perps front-ends that already fund through NEAR Intents, so a trader can turn Lifeline on where they trade.
-- Rescues paid from wNEAR as well as USDC: the vault can already allow wNEAR deposits, and the caps need a per-token unit.
+- Done on testnet (v1.16.0): rescues paid from wNEAR as well as USDC, with reserves held inside NEAR Intents and caps counted in dollars at 1Click's signed price ([research/v3/RESULTS.md](research/v3/RESULTS.md)). The payout path is checked on mainnet ([research/mainnet/SETTLEMENT.md](research/mainnet/SETTLEMENT.md)).
+- Next: the v3 vault on mainnet, keyless, prepared and dry-run in [scripts/step-f](scripts/step-f/README.md) and waiting for approval.
 - More venues after Hyperliquid, wherever 1Click can deliver margin.

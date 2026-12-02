@@ -3,7 +3,7 @@
 [![CI](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Prashant-thakur77/LifeLine/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Prashant-thakur77/LifeLine)](https://github.com/Prashant-thakur77/LifeLine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1%2C878%20TS%20%2B%20102%20contract-brightgreen)](#tests-and-checks)
+[![Tests](https://img.shields.io/badge/tests-1%2C924%20TS%20%2B%20153%20contract-brightgreen)](#tests-and-checks)
 [![Vault](https://img.shields.io/badge/vault-NEAR%20mainnet%20and%20testnet-00C08B)](https://nearblocks.io/address/vault.lifeline-hq.near)
 [![First mainnet rescue](https://img.shields.io/badge/first%20mainnet%20rescue-48.6%20s%20to%20Hyperliquid-00C08B)](research/mainnet/RESCUE.md)
 [![Demo](https://img.shields.io/badge/live%20demo-lifeline.prashantthakur.dev-ff5a1f)](https://lifeline.prashantthakur.dev)
@@ -26,21 +26,21 @@ Lifeline watches a trader's Hyperliquid margin every 5 seconds. When their accou
 - Vault contract on mainnet: [vault.lifeline-hq.near](https://nearblocks.io/address/vault.lifeline-hq.near) (one real rescue: [research/mainnet/RESCUE.md](research/mainnet/RESCUE.md))
 - Vault contract on testnet: [vault.lifeline-team.testnet](https://testnet.nearblocks.io/address/vault.lifeline-team.testnet)
 
-## Latest edition: v1.15.0, 2 December 2026
+## Latest edition: v1.16.0, 3 December 2026
 
-**A stranger's poke rescued a position from a vault with no keys** (testnet).
+**Reserves held inside NEAR Intents, and the payout path checked on mainnet** (testnet vault, mainnet payment).
 
-- **What shipped.** The v2-beta vault, `lifeline-v2beta.testnet`, pins one health-check program and its last key is deleted, so nobody, us included, can change it or take money out of it. An account with no role in it poked it. OutLayer ran the program in an Intel TDX enclave (`outlayer-verify`: PROVEN), and the vault re-read the answer and ran every rule itself before it paid 3 test USDC toward the Hyperliquid account.
-- **What it means for traders.** A rescue no longer waits on our keeper being online. Anyone can trigger it, and your caps and cooldown still hold.
-- **For builders and AI agents.** `poke(user)` is a public call that refunds the poker, so a bot or an agent can keep a position safe without holding any key.
-- **For anyone checking.** The enclave proof re-checks offline and every transaction is listed: [research/v2/KEYLESS-POKE.md](research/v2/KEYLESS-POKE.md), and the keyless-poke card on the [verify page](https://lifeline.prashantthakur.dev/verify#keyless).
-- **Said plainly.** Testnet, with test USDC and the team's stand-in quote key; the trigger was set above the test account's health on purpose. Mainnet is unchanged.
+- **What shipped.** v3 reserves live inside `intents.near` (on testnet, a copy of mainnet's exact `intents.near` contract), in USDC or wNEAR. The payout path, a plain `mt_transfer` into a 1Click INTENTS deposit address, is proven on mainnet: 3 USDC in, 2.683794 USDC landed on Hyperliquid ([research/mainnet/SETTLEMENT.md](research/mainnet/SETTLEMENT.md)). On testnet the v3 vault, `lifeline-v3d.testnet`, has no keys left, and a poke from an account with no role made it pay a rescue inside the verifier, passing over a leftover too small to use; since then the verifier copy under it has no keys either ([research/v3/RESULTS.md](research/v3/RESULTS.md)).
+- **What it means for traders.** On testnet today, and on mainnet once the v3 vault is deployed there: your reserve can sit inside NEAR Intents, funded from any chain, in wNEAR as well as USDC, and a rescue pays out from there.
+- **For builders and AI agents.** Deposits and withdrawals are standard NEP-245 transfers, and `poke(user)` still needs no key.
+- **For anyone checking.** The [verify page](https://lifeline.prashantthakur.dev/verify#v3) reads both live: the keyless testnet rescue with its enclave proof, and the mainnet payment with 1Click's status and Hyperliquid's own ledger.
+- **Said plainly.** The v3 vault runs on testnet with test tokens and the team's stand-in quote key. On mainnet only the payout path was checked, by a plain account rather than the vault, without the memo the vault adds. The mainnet vault is unchanged.
 
-Shipped before it: [v1.14.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.14.0), five attacks on the mainnet vault, all refused, and [v1.13.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.13.0), the first rescue by a keyless vault. Next on the [roadmap](ROADMAP.md): the keeper on the mainnet vault around the clock, an external audit before deleting the mainnet vault's last key, and rescues paid from wNEAR as well as USDC. Every release, with what each means for you: [lifeline.prashantthakur.dev/changelog](https://lifeline.prashantthakur.dev/changelog) and [CHANGELOG.md](CHANGELOG.md).
+Shipped before it: [v1.15.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.15.0), a stranger's poke rescued a position from a vault with no keys, and [v1.14.0](https://github.com/Prashant-thakur77/LifeLine/releases/tag/v1.14.0), five attacks on the mainnet vault, all refused. Next on the [roadmap](ROADMAP.md): the v3 vault on mainnet, keyless (prepared in [scripts/step-f](scripts/step-f/README.md), not run). Every release, with what each means for you: [lifeline.prashantthakur.dev/changelog](https://lifeline.prashantthakur.dev/changelog) and [CHANGELOG.md](CHANGELOG.md).
 
 **What runs where:** the vault runs on NEAR testnet and on mainnet, where it has done one real rescue with a keeper run locally. The money path (1Click from NEAR into a Hyperliquid perps balance) ran on mainnet with real funds. The hosted demo keeper is a simulation with real prices and real quotes. Details under [Status](#status).
 
-**Contents:** [Latest edition](#latest-edition-v1150-2-december-2026) · [Verify it in 5 minutes](#verify-it-yourself-in-5-minutes) · [What's new](#whats-new-here) · [Demo films](#demo-films) · [The problem](#the-problem) · [Business](#why-this-is-a-business) · [How it works](#how-it-works) · [Why NEAR](#why-it-needs-near) · [Backtest](#backtest-results) · [Proven on mainnet](#proven-on-mainnet) · [Safety model](#safety-model) · [Tests](#tests-and-checks) · [Limitations](#limitations) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+**Contents:** [Latest edition](#latest-edition-v1160-3-december-2026) · [Verify it in 5 minutes](#verify-it-yourself-in-5-minutes) · [What's new](#whats-new-here) · [Demo films](#demo-films) · [The problem](#the-problem) · [Business](#why-this-is-a-business) · [How it works](#how-it-works) · [Why NEAR](#why-it-needs-near) · [Backtest](#backtest-results) · [Proven on mainnet](#proven-on-mainnet) · [Safety model](#safety-model) · [Tests](#tests-and-checks) · [Limitations](#limitations) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 | In numbers | Value | Source |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Steps 1 to 9 need only a browser. Step 10 needs the NEAR CLI. Steps 11 to 13 nee
 | 10 | `near contract call-function as-read-only vault.lifeline-team.testnet get_rescue_count json-args '{"user":"alice.lifeline-team.testnet"}' network-config testnet now` (NEAR CLI, no keys) | `34`: the real rescue transactions the testnet vault has paid this account from the latency benchmark, each one a `rescue` call by the keeper's restricted key that moved 1 or 2 test USDC to a fresh deposit address. `get_rescues` lists them with their quotes and deposit addresses |
 | 11 | `pnpm demo:sim` | The real keeper code rescues a pretend position opened at the live ETH price, with a real signed 1Click quote, the policy engine's verdict and the audit record. It took 16 s on 14 November 2026 and ends with `PASS: exactly one rescue.` |
 | 12 | `pnpm demo:attack` | Nine attacks refused by the policy engine or the quote signature check, an honest rescue allowed as a control, and the on-chain refusal from step 5 re-checked on a public NEAR node. Ends with `PASS` |
-| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 83 TypeScript files with 1,878 tests, and the vault 82 unit, 1 mainnet-refusals, 8 poke sandbox and 11 sandbox tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
+| 13 | `pnpm test` | At the tag `hackathon-submission`: 64 TypeScript test files with 1,550 tests, then the vault's 51 unit tests and 11 sandbox tests on a local NEAR node. `main` runs 87 TypeScript files with 1,924 tests; the vault 82 unit, 1 mainnet-refusals, 8 poke sandbox and 11 sandbox tests; and the v3 vault 37 unit and 14 sandbox tests, because the later releases add their own. See [Tests and checks](#tests-and-checks) |
 
 ## Status
 
@@ -122,6 +122,7 @@ Each feature is its own release, dated in UTC:
 | v1.13.0 | 28 Nov 2026 | First rescue by a keyless vault, on testnet: a second keyless vault with the same code, a keeper whose only key can call rescue on it, and one 2 test USDC rescue that the vault answered `true`. Test USDC and the team's stand-in quote key, as on the other testnet vaults; mainnet and the earlier vaults are unchanged. [research/v2](research/v2/RESULTS.md), `pnpm v2-alpha check` | https://lifeline.prashantthakur.dev/verify |
 | v1.14.0 | 30 Nov 2026 | Five attacks on the mainnet vault, all refused: signed by the mainnet keeper's own rescue-only key, a wrong recipient, an amount over the cap, an already-paid deposit address, a rewritten quote and a replayed one. No USDC moved and the reserve didn't change; the five cost 0.001022 NEAR. Each was rehearsed first on a copy of the vault's mainnet state. [research/mainnet/REFUSALS.md](research/mainnet/REFUSALS.md), `node research/mainnet/refusals.mjs` (live checks only) | https://nearblocks.io/address/vault.lifeline-hq.near |
 | v1.15.0 | 2 Dec 2026 | A stranger's poke, a rescue from a keyless vault, on testnet: `lifeline-v2beta.testnet` pins the health-check program, its last key was deleted, and an account with no role in it poked it. OutLayer ran the program in an Intel TDX enclave (`outlayer-verify`: PROVEN), and the vault checked the answer and every v1 rule itself before it paid 3 test USDC. The trigger was set above the test account's health on purpose; the quote key is the team's testnet stand-in. [research/v2/KEYLESS-POKE.md](research/v2/KEYLESS-POKE.md), `pnpm v2-beta check` | https://lifeline.prashantthakur.dev/verify |
+| v1.16.0 | 3 Dec 2026 | Reserves held inside NEAR Intents: v3 reserves live inside `intents.near` (on testnet, a copy of mainnet's exact `intents.near` contract). The payout path, a plain `mt_transfer` into a 1Click INTENTS deposit address, is proven on mainnet: 3 USDC in, 2.683794 USDC landed on Hyperliquid; a plain account paid it, not the vault, and without the memo the vault adds. On testnet `lifeline-v3d.testnet` has no keys left, and a poke from an account with no role made it pay 3 test USDC inside the verifier; since then the verifier copy under it, `lifeline-intents.testnet`, has no keys either. [research/mainnet/SETTLEMENT.md](research/mainnet/SETTLEMENT.md), [research/v3/RESULTS.md](research/v3/RESULTS.md), `pnpm v3 check` | https://lifeline.prashantthakur.dev/verify#v3 |
 
 ## Demo films
 
@@ -363,7 +364,7 @@ On testnet the vault trusts a team key to sign quotes in 1Click's place, because
 
 ## Tests and checks
 
-`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version. `main` at v1.15.0 has 83 TypeScript files with 1,878 tests, and the vault 82 unit tests, 1 test of the mainnet refusals, 8 poke sandbox tests and 11 sandbox tests.
+`pnpm test` on 14 November 2026: 64 TypeScript test files with 1,550 tests passed, then 51 vault unit tests and 11 vault sandbox tests passed. The table counts the submitted version. `main` at v1.16.0 has 87 TypeScript files with 1,924 tests; the vault 82 unit tests, 1 test of the mainnet refusals, 8 poke sandbox tests and 11 sandbox tests; the v3 vault (`contracts/vault-intents`) 37 unit tests and 14 sandbox tests against mainnet `intents.near`'s code; and the health-check program (`programs/health-check`) 96 tests.
 
 | Package | Test files | Tests | What they cover |
 | --- | --- | --- | --- |

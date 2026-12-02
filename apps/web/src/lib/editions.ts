@@ -27,23 +27,28 @@ const REPO = "https://github.com/Prashant-thakur77/LifeLine";
 
 export const EDITIONS: Edition[] = [
   {
-    tag: "v3-intents",
-    date: "2026-12-02",
-    published: false,
+    tag: "v1.16.0",
+    date: "2026-12-03",
+    published: true,
     where: "Testnet",
-    headline: "Reserves held inside NEAR Intents",
+    headline: "Reserves held inside NEAR Intents, and the payout path checked on mainnet",
     shipped: [
-      "A new vault keeps each reserve as a balance inside the NEAR Intents verifier, in USDC or wNEAR, and pays rescues there.",
-      "Caps are counted in dollars at 1Click's signed price, and every earlier vault rule still applies.",
-      "A poke passes over a leftover too small to rescue with and spends the next asset in your order.",
+      "v3 reserves live inside intents.near (on testnet, a copy of mainnet's exact intents.near contract), in USDC or wNEAR.",
+      "The payout path, a plain mt_transfer into a 1Click INTENTS deposit address, is proven on mainnet: 3 USDC in, 2.683794 USDC landed on Hyperliquid (research/mainnet/SETTLEMENT.md).",
+      "The testnet v3 vault has no keys left, and a poke from an account with no role made it pay a rescue inside the verifier. Since then the verifier copy under it has no keys either. A leftover too small to rescue with is passed over for the next asset in your order.",
     ],
     means: [
-      { who: "Traders", text: "Fund your reserve from any chain straight into NEAR Intents, and keep it in wNEAR as well as USDC." },
-      { who: "Builders and agents", text: "Deposits and withdrawals are standard NEP-245 transfers, so any Intents wallet can move a reserve." },
-      { who: "Anyone checking", text: "Each testnet rescue has an enclave proof and its transactions in research/v3." },
+      { who: "Traders", text: "On testnet today, and on mainnet once the v3 vault is deployed there: your reserve can sit inside NEAR Intents, funded from any chain, in wNEAR as well as USDC, and a rescue pays out from there." },
+      { who: "Builders and agents", text: "Deposits and withdrawals are standard NEP-245 transfers, and poke(user) still needs no key, so any Intents wallet or bot can work with a reserve." },
+      { who: "Anyone checking", text: "Both runs are read live on the verify page: the keyless testnet rescue with its enclave proof, and the mainnet payment with 1Click's status and Hyperliquid's own ledger." },
     ],
-    caveat: "In review on testnet with test tokens. Mainnet is unchanged.",
-    proof: [{ label: "Testnet results", href: `${REPO}/blob/main/research/v3/RESULTS.md` }],
+    caveat: "The v3 vault runs on testnet with test tokens and the team's stand-in quote key. On mainnet only the payout path was checked, by a plain account rather than the vault, without the memo the vault adds. The mainnet vault is unchanged.",
+    proof: [
+      { label: "Check it on the verify page", href: "/verify#v3" },
+      { label: "The mainnet payment", href: `${REPO}/blob/main/research/mainnet/SETTLEMENT.md` },
+      { label: "Every testnet transaction", href: `${REPO}/blob/main/research/v3/RESULTS.md` },
+      { label: "Release v1.16.0", href: `${REPO}/releases/tag/v1.16.0` },
+    ],
   },
   {
     tag: "v1.15.0",
@@ -112,7 +117,7 @@ export const EDITIONS: Edition[] = [
 export const NEXT_ON_THE_ROADMAP = [
   "The keeper watching the mainnet vault around the clock",
   "An external audit, then deleting the mainnet vault's last full-access key",
-  "Rescues paid from wNEAR as well as USDC",
+  "The v3 vault on mainnet, keyless: prepared and dry-run, waiting for approval",
 ];
 
 export const publishedEditions = (all: Edition[] = EDITIONS) => all.filter((e) => e.published).sort((a, b) => (a.date === b.date ? b.tag.localeCompare(a.tag, undefined, { numeric: true }) : b.date.localeCompare(a.date)));

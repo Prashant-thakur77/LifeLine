@@ -109,6 +109,7 @@ export const calls = {
     params: { request_type: "call_function", finality: "final", account_id: accountId, method_name: method, args_base64: btoa(JSON.stringify(args)) },
   }),
   tx: (hash: string, sender: string): RpcCall => ({ method: "tx", params: { tx_hash: hash, sender_account_id: sender, wait_until: "FINAL" } }),
+  block: (hash: string): RpcCall => ({ method: "block", params: { block_id: hash } }),
 };
 
 const body = (call: RpcCall) => JSON.stringify({ jsonrpc: "2.0", id: "verify", method: call.method, params: call.params });
