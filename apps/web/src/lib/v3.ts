@@ -21,7 +21,16 @@ export const V3_KEYLESS_POKE = {
   task: 426926,
   program: "f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb",
   asset: "nep141:usdc.lifeline-team.testnet",
+  /** The sliver of wNEAR the user ordered first, too small to rescue with. */
+  dust: "nep141:wrap.testnet",
 } as const;
+
+/** A transaction as the node returns it, with the one action a key deletion has. */
+export type KeyDeletionTx = {
+  status?: { SuccessValue?: string; Failure?: unknown };
+  transaction?: { signer_id?: string; receiver_id?: string; actions?: ({ DeleteKey?: { public_key?: string } } | string)[] };
+  transaction_outcome?: { block_hash?: string };
+};
 
 const parseArgs = (tx: PokeTx): { method?: string; args: Record<string, unknown> } => {
   const t = tx.transaction;
@@ -36,11 +45,20 @@ const failedReceipts = (tx: PokeTx) => (tx.receipts_outcome ?? []).filter((o) =>
 
 /**
  * The keyless v3 vault paid a rescue a stranger's poke started, inside the verifier: the expected
- * build with no keys; the verifier running mainnet intents.near's code; the poke from the fresh
- * account; OutLayer completing the pinned program for it; the vault's rescue event `via: "poke"`; the
- * verifier's own `mt_transfer` from the vault to that deposit address; and the amount still there.
+ * build with no keys now, and its last key deleted by the vault itself in a block before the poke's;
+ * the verifier running mainnet intents.near's code; the poke from the fresh account; the vault
+ * offering the wNEAR sliver first and the program answering in USDC; OutLayer completing the pinned
+ * program; the rescue event `via: "poke"`; the verifier's own `mt_transfer` from the vault to that
+ * deposit address; and the amount still there.
  */
-export function judgeV3KeylessPoke(account: { code_hash?: string }, keys: AccessKeyInfo[], intents: { code_hash?: string }, tx: PokeTx, held: string | null): Judged {
+export function judgeV3KeylessPoke(
+  account: { code_hash?: string },
+  keys: AccessKeyInfo[],
+  intents: { code_hash?: string },
+  tx: PokeTx,
+  held: string | null,
+  deletion: { tx: KeyDeletionTx; height: number | null; pokeHeight: number | null },
+): Judged {
   const P = V3_KEYLESS_POKE;
   const t = tx.transaction;
   const { method, args } = parseArgs(tx);
@@ -53,9 +71,16 @@ export function judgeV3KeylessPoke(account: { code_hash?: string }, keys: Access
     | undefined;
   const failed = failedReceipts(tx);
   const answeredTrue = tx.status?.SuccessValue === btoa("true");
+  const offered = eventsBy(tx, P.vault).find((e) => e.standard === "lifeline" && e.event === "poke")?.data?.[0] ?? {};
+  const fallbacks = Array.isArray(offered.fallbacks) ? (offered.fallbacks as unknown[]) : [];
+  const d = deletion.tx.transaction;
+  const deleted = d?.actions?.length === 1 && typeof d.actions[0] === "object" ? d.actions[0].DeleteKey : undefined;
+  const deletedFirst = deletion.height !== null && deletion.pokeHeight !== null && deletion.height < deletion.pokeHeight;
   const facts: [string, string][] = [
     ["Vault code hash", account.code_hash ?? "?"],
     ["Keys on the vault", String(keys.length)],
+    ["Last key deleted", `${deleted ? `by ${d?.signer_id ?? "?"} in block ${deletion.height ?? "?"}` : "no DeleteKey"}; the poke is in block ${deletion.pokeHeight ?? "?"}`],
+    ["The vault offered", `${String(offered.asset ?? "?")} (${String(offered.max_amount ?? "?")}), then ${fallbacks.map(String).join(", ") || "nothing"}`],
     ["Verifier code hash", `${intents.code_hash ?? "?"}${intents.code_hash === P.intentsCodeHash ? " (mainnet intents.near's)" : ""}`],
     ["Poke sent by", `${t?.signer_id ?? "?"}: ${method ?? "?"} on ${t?.receiver_id ?? "?"} for ${String(args.user ?? "?")}`],
     ["Program OutLayer ran", completed?.code_source?.WasmUrl?.hash ?? "?"],
@@ -68,12 +93,16 @@ export function judgeV3KeylessPoke(account: { code_hash?: string }, keys: Access
   const fail = (finding: string): Judged => ({ verdict: "failed", finding, facts });
   if (account.code_hash !== P.codeHash) return fail("lifeline-v3d.testnet doesn't run the reproducible build of f3313fc.");
   if (keys.length !== 0) return fail(`lifeline-v3d.testnet still shows ${keys.length} key${keys.length === 1 ? "" : "s"}.`);
+  if (!deleted || d?.signer_id !== P.vault || d.receiver_id !== P.vault || deletion.tx.status?.SuccessValue === undefined || !deletedFirst) {
+    return fail("The record doesn't show the vault's last key deleted before the poke.");
+  }
   if (intents.code_hash !== P.intentsCodeHash) return fail("The testnet verifier doesn't run mainnet intents.near's code.");
   if (t?.signer_id !== P.poker || t.receiver_id !== P.vault || method !== "poke" || args.user !== P.user) return fail("That transaction isn't the expected poke of this vault.");
   if (completed?.code_source?.WasmUrl?.hash !== P.program || completed.success !== true || completed.sender_id !== P.poker) {
     return fail("OutLayer didn't complete a run of the pinned program for that poke.");
   }
   if (rescue.via !== "poke" || rescue.caller !== P.poker || rescue.user !== P.user || rescue.asset !== P.asset) return fail("The vault logged no rescue from that poke.");
+  if (offered.asset !== P.dust || !fallbacks.includes(P.asset)) return fail("The vault didn't offer the wNEAR sliver first, with USDC after it.");
   if (moved?.old_owner_id !== P.vault || moved.new_owner_id !== rescue.deposit_address || moved.token_ids?.[0] !== P.asset || moved.amounts?.[0] !== rescue.amount) {
     return fail("The verifier logged no transfer of that rescue from the vault to its deposit address.");
   }
@@ -82,7 +111,7 @@ export function judgeV3KeylessPoke(account: { code_hash?: string }, keys: Access
   return {
     verdict: "proven",
     finding:
-      "A v3 vault with no keys paid a rescue that a stranger started, and the money never left NEAR Intents. An account made for this, with no role in the vault, poked it; OutLayer ran exactly the pinned program, which passed over a sliver of wNEAR and chose USDC; the vault checked the answer and every rule itself; and the verifier, running mainnet intents.near's exact code, moved the test USDC from the vault to the quote's deposit address. On testnet the quote comes from the team's stand-in for 1Click, which has no testnet, and the trigger is set above that account's health on purpose.",
+      "A v3 vault whose last key was deleted before the poke paid a rescue that a stranger started, and the money never left NEAR Intents. An account made for this, with no role in the vault, poked it; the vault offered the sliver of wNEAR the user ordered first, with USDC after it; OutLayer ran exactly the pinned program, which answered in USDC; the vault checked the answer and every rule itself; and the verifier, running mainnet intents.near's exact code, moved the test USDC from the vault to the quote's deposit address. On testnet the quote comes from the team's stand-in for 1Click, which has no testnet, the trigger is set above that account's health on purpose, and the verifier copy still has its own key.",
     facts,
   };
 }
@@ -108,7 +137,7 @@ export type OneClickStatus = {
   status?: string;
   swapDetails?: { amountIn?: string; amountOut?: string; amountOutFormatted?: string; refundedAmount?: string; nearTxHashes?: string[] };
 };
-export type LedgerUpdate = { time?: number; hash?: string; delta?: { type?: string; destination?: string; amount?: string; token?: string } };
+export type LedgerUpdate = { time?: number; hash?: string; delta?: { type?: string; destination?: string; destinationDex?: string; amount?: string; token?: string } };
 
 /**
  * The payout path proven on mainnet: the account registered on USDC, moved 3 USDC into its
@@ -143,11 +172,14 @@ export function judgeMainnetSettlement(txs: PokeTx[], status: OneClickStatus, le
   if (status.status !== "SUCCESS" || d.amountIn !== S.amountIn || d.amountOut !== S.amountOut || d.refundedAmount !== "0" || !d.nearTxHashes?.includes(S.payTx)) {
     return fail("1Click doesn't report this payment as settled in full.");
   }
-  if (credit?.delta?.destination !== S.hlAddress || credit.delta.amount !== "2.683794" || credit.delta.token !== "USDC") return fail("Hyperliquid's ledger doesn't show the USDC landing.");
+  // destinationDex "" is the main perps dex: the credit counts as margin.
+  if (credit?.delta?.destination !== S.hlAddress || credit.delta.amount !== "2.683794" || credit.delta.token !== "USDC" || credit.delta.destinationDex !== "") {
+    return fail("Hyperliquid's ledger doesn't show the USDC landing in the perps balance.");
+  }
   return {
     verdict: "proven",
     finding:
-      "The v3 payout path works on mainnet. A plain account paid 3 USDC held inside intents.near to a live 1Click INTENTS deposit address with an mt_transfer, the call the v3 vault makes (the vault adds a memo naming the quote); 1Click reports SUCCESS with nothing refunded; and Hyperliquid's own ledger shows 2.683794 USDC landing in the recipient's perps balance, the 0.3153 USDC flat fee and about 0.03% taken. The payer was not the v3 vault, which so far runs on testnet only.",
+      "1Click settles the v3 payout path on mainnet. A plain account, not the v3 vault, paid 3 USDC held inside intents.near to a live 1Click INTENTS deposit address with the mt_transfer call the vault makes, without the memo the vault adds; 1Click reports SUCCESS with nothing refunded; and Hyperliquid's own ledger shows 2.683794 USDC landing in the recipient's perps balance, the 0.3153 USDC flat fee and about 0.03% taken. The v3 vault itself so far runs on testnet only.",
     facts,
   };
 }

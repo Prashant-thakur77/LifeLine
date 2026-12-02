@@ -38,7 +38,7 @@ export const EDITIONS: Edition[] = [
       "The testnet v3 vault has no keys left, and a poke from an account with no role made it pay a rescue inside the verifier. A leftover too small to rescue with is passed over for the next asset in your order.",
     ],
     means: [
-      { who: "Traders", text: "Your reserve can sit inside NEAR Intents, funded from any chain, in wNEAR as well as USDC, and a rescue pays out from there." },
+      { who: "Traders", text: "On testnet today, and on mainnet once the v3 vault is deployed there: your reserve can sit inside NEAR Intents, funded from any chain, in wNEAR as well as USDC, and a rescue pays out from there." },
       { who: "Builders and agents", text: "Deposits and withdrawals are standard NEP-245 transfers, and poke(user) still needs no key, so any Intents wallet or bot can work with a reserve." },
       { who: "Anyone checking", text: "Both runs are read live on the verify page: the keyless testnet rescue with its enclave proof, and the mainnet payment with 1Click's status and Hyperliquid's own ledger." },
     ],
