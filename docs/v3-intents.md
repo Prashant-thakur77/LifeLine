@@ -109,13 +109,16 @@ The v1 rules, in v1's order ([L] contracts/vault/src/lib.rs:442-504), with `toke
 | slippage | floor ≤ 1% below `amountOut`, `slippageTolerance` ≤ 100 | the same |
 | everything else | `dry: false`, `EXACT_INPUT`, `DESTINATION_CHAIN`, Hyperliquid perps USDC, recipient = policy address, `depositAddress` = the one paid, ≤ 120 s old, no redirecting fields, signed by `quote_signer` | the same |
 
-- **Caps in dollars.** A rescue's value is `amount` for `assets[0]`, and `(amountOut + withdrawFee) / 100` (1Click's signed 8-dp price, in 6-dp USDC) for any other asset. `max_per_rescue`, `max_per_day` and the 24 h window count that value.
+- **Caps in dollars.** A rescue's value is `amount` for `assets[0]`, and for any other asset the larger of `(amountOut + withdrawFee) / 100` (1Click's signed 8-dp price, in 6-dp USDC) and the signed `amountInUsd`. `max_per_rescue`, `max_per_day` and the 24 h window count that value.
+- **No app-fee skim on other assets.** `appFees` aren't in the signed text and lower `amountOut`. For `assets[0]` the 99.7% check bounds them; for another asset a keeper's quote must state `amountInUsd` and deliver within 0.3% of it. A poke's quote comes from the pinned program, which adds no app fee. (Added after the independent review.)
 - **Paying.** `intents.mt_transfer(deposit_address, asset, amount, memo: "Lifeline rescue <quote_id>")` with 1 yoctoNEAR, then `on_rescue_transfer`, which credits the ledger back and marks the record `refunded` if the transfer failed. No `storage_deposit` is needed: intents.near creates the account (§1.1), where v1 paid USDC's storage for every fresh deposit address ([L] lib.rs:548-551).
 - The `rescue` event adds `asset` and `usd_value`, and `via`/`caller` for pokes as in v2-beta.
 
 ### 3.5 Pokes
 
 v2-beta's `poke` and `on_health_result` ([L] contracts/vault/src/poke.rs), with:
+
+- **Gas and storage.** The callback has 120 Tgas (v2-beta's 80, plus `mt_transfer` and its callback). The vault holds 0.003 NEAR from the poker and keeps 0.002 on a rescue for the records it writes; nothing is paid for the deposit address.
 
 - **Which asset.** The first asset in the user's `rescue_assets` whose reserve is above zero (for `assets[0]`, at least 2 USDC).
 - **Input to the program** (§4): `origin_asset` is that asset and `deposit_type` is `"INTENTS"`. For `assets[0]`, `max_amount` is `min(max_per_rescue, left today, reserve)` as before. For another asset, `max_amount` is the reserve in its units and `max_usd`/`min_usd` are `min(max_per_rescue, left today)` and 2 USDC.
@@ -163,6 +166,7 @@ The test assets are `nep141:usdc.lifeline-team.testnet` (the team's stand-in USD
 - **R-I4, pricing other assets.** The vault can't price wNEAR itself. A rescue in it is bounded by the user's dollar caps measured at 1Click's signed price, and by the reserve. A bad 1Click price is the same trust as v1's.
 - **R-I5, pauses.** If intents.near pauses `mt_transfer`, rescues and withdrawals fail and are credited back; deposits by `mt_transfer_call` stop too. Money stays in the vault's intents account.
 - **R-I6, a live quote over the dollar cap (mainnet).** The program prices a non-USD asset with a dry quote for the whole reserve, then asks for the amount worth the cap. A live quote for that smaller amount may be priced slightly better, or the market may move, so its value can land a little above `max_per_rescue` and the vault refuses it (`OVER_PER_RESCUE`). Safe, but a missed rescue; a small headroom in the program's sizing would fix it. On testnet the stand-in quote is held to the cap exactly.
+- **R-I7, a dust balance ahead of USDC stops pokes.** A poke spends the first asset in the user's `rescue_assets` that holds anything (USDC: at least 2). A leftover worth under 2 USD of another asset placed ahead of USDC is still picked; the program can't quote it, answers `unknown`, and pokes protect nothing until the user reorders or withdraws it. The keeper path is unaffected. A fix needs a per-asset minimum or letting the answer choose among `rescue_assets`; until then the dashboard should warn. Found by the independent review, 2 December 2026.
 - Everything in [docs/v2-design.md §5](v2-design.md#5-risks-and-unknowns) still applies to pokes (R1 OutLayer's keys, and the rest).
 
 ## 7. Build plan
