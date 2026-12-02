@@ -13,7 +13,7 @@ Step I5 of [docs/v3-intents.md](../../docs/v3-intents.md), 2 December 2026, all 
 | | |
 | --- | --- |
 | Verifier | [`lifeline-intents.testnet`](https://testnet.nearblocks.io/address/lifeline-intents.testnet): mainnet's intents.near v0.4.5 bytes, `new({"config":{"wnear_id":"wrap.testnet","fees":{"fee":0,"fee_collector":"lifeline-intents.testnet"},"roles":{}}})` in the same transaction as the deploy. It still has the full-access key it was created with |
-| Vault | [`lifeline-v3b.testnet`](https://testnet.nearblocks.io/address/lifeline-v3b.testnet), code hash **`ec1kkZPfGhysknrBUWwxfhSNRwW5vwcyqKCbhy6hqAb`**: `cargo near build reproducible-wasm` of `cc04483` (#85 and #87 after the review fixes below), 341,916 bytes, redeployed over its first build, `43MLKqEcuExoY9a74soUrsxCGXtyRKpaa9TtTvaMY1tT` (`b42a118`, kept on GitHub as the tag `v3-testnet-b42a118`; the rebase replaced that commit on the branch). Assets `nep141:usdc.lifeline-team.testnet` (the USD asset) and `nep141:wrap.testnet`. It keeps its key until the v3 PRs are verified |
+| Vault | [`lifeline-v3b.testnet`](https://testnet.nearblocks.io/address/lifeline-v3b.testnet), code hash **`ec1kkZPfGhysknrBUWwxfhSNRwW5vwcyqKCbhy6hqAb`**: `cargo near build reproducible-wasm` of `cc04483` (#85 and #87 after the review fixes below), 341,916 bytes, redeployed over its first build, `43MLKqEcuExoY9a74soUrsxCGXtyRKpaa9TtTvaMY1tT` (`b42a118`, kept on GitHub as the tag `v3-testnet-b42a118`; the rebase replaced that commit on the branch). Assets `nep141:usdc.lifeline-team.testnet` (the USD asset) and `nep141:wrap.testnet`. Keyless since step I9 (below) |
 | Program it pins | SHA-256 `e5725876caa425301e8a770b14f2731d2827af4eb2d9b061b4ba3e4535f634d2`, 564,105 bytes, the reproducible build of `85ce72e` (#86), the same bytes on two builds, served by [FastFS](https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/e5725876caa425301e8a770b14f2731d2827af4eb2d9b061b4ba3e4535f634d2.wasm). Its secret row: owner `lifeline-team.testnet`, profile `stand-in-v3b`, accessor this hash, condition `Whitelist [lifeline-v3b.testnet]` |
 | First vault | [`lifeline-v3.testnet`](https://testnet.nearblocks.io/address/lifeline-v3.testnet): the same vault code, pinning I4's first build `97350f6b…942e` (profile `stand-in-v3`). It paid the first rescue inside the verifier, then showed the wNEAR pricing bug below; its reserve was moved out |
 | User | `alice.lifeline-team.testnet`: warn 3.0, trigger 2.5, target 3.0, 3 USD a rescue, 10 a day, 30 s cooldown, pokes allowed, `rescue_assets` USDC then wNEAR |
@@ -95,7 +95,7 @@ The review's R-I7 left `lifeline-v3b.testnet` with 0.068855974854579395231744 wN
 | | |
 | --- | --- |
 | Program | SHA-256 `f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb`, 569,773 bytes, the reproducible build of #90 after the second review, the same bytes on two builds, served by [FastFS](https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb.wasm). Secret row profile `stand-in-v3d`, condition `Whitelist [lifeline-v3d.testnet]` |
-| Vault | [`lifeline-v3d.testnet`](https://testnet.nearblocks.io/address/lifeline-v3d.testnet), code hash **`AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv`**: `cargo near build reproducible-wasm` of `f3313fc` (#91), 347,864 bytes. It keeps its key until the v3 PRs are verified |
+| Vault | [`lifeline-v3d.testnet`](https://testnet.nearblocks.io/address/lifeline-v3d.testnet), code hash **`AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv`**: `cargo near build reproducible-wasm` of `f3313fc` (#91), 347,864 bytes. Keyless since step I9 (below) |
 | Before the poke | reserve 7 test USDC and the 0.0689 wNEAR of dust, moved from v3b through v3c by both withdraw paths and both deposit paths; `rescue_assets` = wNEAR, then USDC; health 1.823, trigger 2.5 |
 | The poke | [`5T9MdVB4…`](https://testnet.nearblocks.io/txns/5T9MdVB48aZmg1Fq3dsLdmDzS62E5vuJTroFHvtHPNm5) from `lifeline-runner.testnet`. The `poke` event offered `nep141:wrap.testnet` (its whole 0.0689) with `fallbacks: [nep141:usdc.lifeline-team.testnet]` |
 | The answer | `rescue` in USDC with `"skipped":["nep141:wrap.testnet"]`, OutLayer task 425508: outlayer-verify **PROVEN**, all five layers PASS, Intel TCB `UpToDate`, input `9293b5b4…0bfa` → output `f58bf70d…f16b` ([bundle](v3d-dust-attestation-bundle.json)) |
@@ -114,9 +114,25 @@ The review's R-I7 left `lifeline-v3b.testnet` with 0.068855974854579395231744 wN
 | v3d `register`, `policy`, `move` from v3c, `order wnear` | [`G5gBgUzH…`](https://testnet.nearblocks.io/txns/G5gBgUzHBJpV5wZh87w36DPemiL9FchiRBFLaeuwtEXs), [`4dDdK5tN…`](https://testnet.nearblocks.io/txns/4dDdK5tNBatcMSMVVybAzX2j8m9SMcunabyknsZvrXUk), [`2w2L1oGw…`](https://testnet.nearblocks.io/txns/2w2L1oGw4Xi6vqR3pSo9szAfjRQSERCdgZmhXnARDxJv), [`EAK6QNuW…`](https://testnet.nearblocks.io/txns/EAK6QNuWEqvxAE3Xva4gMeVSRjCiBbv6zBuQPDb5QLgQ), [`HUnWqFGN…`](https://testnet.nearblocks.io/txns/HUnWqFGNzKCi6h8hw2xghyHhSTYaqoEkJua5s8D2xZ3B), [`Fv25vdvx…`](https://testnet.nearblocks.io/txns/Fv25vdvx8bNgKGd3h1Z1JPfPYkrz1SDKSFRJ3rjx9UdC), [`1K9jXDVF…`](https://testnet.nearblocks.io/txns/1K9jXDVFRkYUVFVmqjVJJu9xdy6KtEGy94kyMhUmGxV), [`HHjvZQDc…`](https://testnet.nearblocks.io/txns/HHjvZQDcA5N9KnZaVWwNmwY4vCemGzQKd8uUVp9vYF9m) |
 | **Poke: dust passed over, 3 USDC rescued inside the verifier** | [`5T9MdVB4…`](https://testnet.nearblocks.io/txns/5T9MdVB48aZmg1Fq3dsLdmDzS62E5vuJTroFHvtHPNm5) |
 
+## v3d made keyless, then poked by a fresh account (step I9)
+
+On 2 December 2026 `lifeline-v3d.testnet` lost its last key, and a minute later an account made for the purpose, with no role anywhere in Lifeline, poked it. The keyless vault paid the rescue inside the verifier.
+
+| | |
+| --- | --- |
+| Read back first | code hash `AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv` (the reproducible build of `f3313fc`) and `get_program` equal to the program this script pins: SHA-256 `f29f9c8a…6cb`, OutLayer `outlayer.testnet`, secret row `stand-in-v3d`, Hyperliquid testnet API. One key, full access, the one in `~/.near-credentials` |
+| Keyless | `DeleteKey` signed by the vault itself, [`7sXSn9pB…`](https://testnet.nearblocks.io/txns/7sXSn9pBZ14pCe9qcQVjfj4jp5KBtfyNf6KyktXeDwn2), block 280337092, 18:38:43 UTC. `view_access_key_list` is empty afterwards: nobody can deploy new code, call a private method as the vault or move its funds except through its own methods |
+| The poker | `v3d-poker-202612021839.testnet`, made through the `testnet` registrar ([`APLAwdBb…`](https://testnet.nearblocks.io/txns/APLAwdBbjuQf7CNz71z9GGpnLTHuQyvcYZ1e2tFsnobc)) and topped up ([`3ekGuse1…`](https://testnet.nearblocks.io/txns/3ekGuse1bkb5R7jpYZpMLGf3LzasjzPd6aghrTyQbG5R)) by `lifeline-runner.testnet`, a faucet account that only sent it NEAR. No contract; not the user, the keeper, the verifier or the secrets' owner |
+| Before the poke | reserve 4 test USDC and the 0.0689 wNEAR of dust, wNEAR ordered first; health 2.152, trigger 2.5; 3 of the 10 USDC daily cap used |
+| The poke | [`G7FhuW7D…`](https://testnet.nearblocks.io/txns/G7FhuW7DECHf9Pwjj4WDr3xALYML5pTzpiyCCD7qyUqr), block 280337217, 18:39:57 UTC, final 88 s after sending. The `poke` event offered the wNEAR dust with `fallbacks: [USDC]` |
+| The answer | `rescue` in USDC, OutLayer task 426926: outlayer-verify **PROVEN**, all five layers PASS, Intel TCB `UpToDate`, input `9293b5b4…0bfa` → output `32843813…cbd2` ([bundle](v3d-keyless-attestation-bundle.json)) |
+| Paid | 3 test USDC to `b07ce234…e348` inside the verifier (`mt_balance_of` 3000000), `via: "poke"`, `caller` the fresh account. After it: reserve 1 USDC and the same dust, `get_totals` equal to the vault's balance on the verifier, 2 rescues |
+| Cost to the poker | 0.0056 NEAR, gas and OutLayer's charge together (it held 0.5, has 0.4944) |
+
 ## Check it yourself
 
 ```sh
+outlayer-verify bundle research/v3/v3d-keyless-attestation-bundle.json --offline   # I9: the keyless vault's poke
 outlayer-verify bundle research/v3/v3d-dust-attestation-bundle.json --offline   # I7: dust passed over
 pnpm v3 check     # the verifier copy's code hash (mainnet's), the vault's build, program, reserve, totals and intents balances
 outlayer-verify bundle research/v3/v3b-wnear-attestation-bundle.json --offline
