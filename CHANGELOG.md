@@ -4,6 +4,7 @@ Every release, newest first. Dates are UTC. Up to v1.1.0 the date is the tagged 
 
 ## After the hackathon
 
+- 2026-12-02 · v1.15.0 · A stranger's poke, a rescue from a keyless vault, on testnet: the v2-beta vault pins a health-check program, its last key was deleted, and an account with no role in it poked it. OutLayer ran the program in an Intel TDX enclave (outlayer-verify: PROVEN), and the vault checked the answer and every v1 rule itself before it paid 3 test USDC. The trigger was set above the test account's health on purpose, and the quote key is the team's testnet stand-in. Every transaction is in research/v2/KEYLESS-POKE.md. Mainnet is unchanged.
 - 2026-11-30 · v1.14.0 · Five attacks on the mainnet vault, all refused: the mainnet keeper's own rescue-only key sent a wrong recipient, an amount over the cap, an already-paid deposit address, a rewritten quote and a replayed one. No USDC moved and the reserve didn't change; the five cost 0.001022 NEAR in gas. Each was rehearsed first on a copy of the vault's mainnet state. Every transaction is in research/mainnet/REFUSALS.md.
 - 2026-11-28 · v1.13.0 · First rescue by a keyless vault, on testnet: a second keyless vault with the same code, a keeper that can only call rescue on it, and one 2 test USDC rescue, checked on the verify page. Every transaction is in research/v2/RESULTS.md. Mainnet and the earlier vaults are unchanged.
 - 2026-11-24 · v1.12.0 · Keyless vault on testnet: the same code, its last key deleted, checked on the verify page. Mainnet is unchanged.
