@@ -42,6 +42,10 @@ export function dragAngle(pivot: { x: number; y: number }, point: { x: number; y
   return clamp((-Math.atan2(dx, dy) * 180) / Math.PI, -SWING.maxAngle, SWING.maxAngle);
 }
 
+/** Where a held badge sits: under the hand, less where it was grabbed, never past the strap's limit. */
+export const heldAngle = (pivot: { x: number; y: number }, point: { x: number; y: number }, offset: number) =>
+  clamp(dragAngle(pivot, point) + offset, -SWING.maxAngle, SWING.maxAngle);
+
 /** The slow roll of a badge at sea, in degrees, when nobody is holding it. */
 export const seaRoll = (seconds: number) => 1.6 * Math.sin(seconds / 1.7) + 0.6 * Math.sin(seconds / 0.9 + 1);
 

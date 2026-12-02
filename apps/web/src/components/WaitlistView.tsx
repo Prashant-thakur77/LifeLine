@@ -300,8 +300,8 @@ export function WaitlistView() {
             Privacy: we keep your email, what brings you here, which link you came by and when. The other answers only fill in your crew badge, in this browser. Only the Lifeline team reads it, and your leave code deletes it.
           </p>
         </form>
-        <div className="lg:pt-10">
-          <CrewBadge draft={step === "story" ? withStory(draft) : draft} ticket={null} reduced={reduced} />
+        <div className="lg:-mt-12">
+          <CrewBadge draft={step === "story" ? withStory(draft) : draft} ticket={null} reduced={reduced} hang />
         </div>
       </div>
       <div role="progressbar" aria-label="Waitlist" aria-valuemin={0} aria-valuemax={STEPS.length} aria-valuenow={STEPS.indexOf(step)}>
@@ -356,8 +356,8 @@ function Aboard({ draft, ticket, reduced, heading }: { draft: Draft; ticket: Tic
             It deletes the entry made just now, and we can&apos;t show it again.
           </Notice>
         </div>
-        <div className="wl-land">
-          <CrewBadge draft={draft} ticket={ticket} reduced={reduced} />
+        <div className="wl-land lg:-mt-12 lg:self-start">
+          <CrewBadge draft={draft} ticket={ticket} reduced={reduced} hang />
         </div>
       </div>
       <Sea progress={1} />

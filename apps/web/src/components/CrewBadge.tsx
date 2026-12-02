@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { CHART, HOME, badgeRole, chartFor, dragAngle, seaDots, seaRoll, settled, swingStep, type Swing } from "../lib/badge";
+import { CHART, HOME, badgeRole, chartFor, dragAngle, heldAngle, seaDots, seaRoll, swingStep, type Swing } from "../lib/badge";
 import { SIZE_LABEL, WANT_LABEL, type Draft, type Ticket } from "../lib/waitlist";
 import { Mark } from "./Shell";
 import { cx } from "./ui";
@@ -13,7 +13,11 @@ const DOTS = seaDots();
  * it, drag it or press the arrow keys. Every answer fills it in and gives it a nudge. Once aboard it
  * carries the berth and turns over to show its back.
  */
-export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ticket | null; reduced: boolean }) {
+/**
+ * `hang` ties the rope to the header on wide screens: the badge's column starts at the header
+ * line and the rope is long enough to keep the card where it was.
+ */
+export function CrewBadge({ draft, ticket, reduced, hang = false }: { draft: Draft; ticket: Ticket | null; reduced: boolean; hang?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const rig = useRef<HTMLDivElement>(null);
   const sheen = useRef<HTMLDivElement>(null);
@@ -86,7 +90,9 @@ export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ti
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     const h = hand.current;
     if (!h) return;
-    const angle = dragAngle(pivot(), { x: event.clientX, y: event.clientY }) + h.offset;
+    // A move with nothing pressed means the release went missing (say it happened outside the window): let go.
+    if (event.buttons === 0) return release();
+    const angle = heldAngle(pivot(), { x: event.clientX, y: event.clientY }, h.offset);
     const now = performance.now();
     const dt = Math.max((now - h.at) / 1000, 1 / 240);
     h.speed = 0.6 * h.speed + 0.4 * ((angle - h.last) / dt);
@@ -94,12 +100,24 @@ export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ti
     h.at = now;
     swing.current = { angle, velocity: 0 };
   };
-  const release = () => {
+  function release() {
     const h = hand.current;
     if (!h) return;
     swing.current = { angle: swing.current.angle, velocity: Math.max(Math.min(h.speed, 400), -400) };
     hand.current = null;
-  };
+    kick.current();
+  }
+  // Letting go also happens when the page loses the pointer: another window, another app, a hidden tab.
+  useEffect(() => {
+    const letGo = () => release();
+    const hidden = () => document.visibilityState === "hidden" && release();
+    window.addEventListener("blur", letGo);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", letGo);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (reduced || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     event.preventDefault();
@@ -117,7 +135,7 @@ export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ti
   return (
     <div ref={frame} className="relative mx-auto w-full max-w-[320px] select-none">
       <div ref={rig} className="origin-top will-change-transform">
-        <Lanyard />
+        <Lanyard hang={hang} />
         <div
           role="group"
           tabIndex={0}
@@ -126,6 +144,7 @@ export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ti
           onPointerMove={drag}
           onPointerUp={release}
           onPointerCancel={release}
+          onLostPointerCapture={release}
           onKeyDown={keys}
           className={cx("relative -mt-1 [perspective:1400px]", !reduced && "cursor-grab touch-pan-y active:cursor-grabbing")}
         >
@@ -156,10 +175,10 @@ export function CrewBadge({ draft, ticket, reduced }: { draft: Draft; ticket: Ti
 }
 
 /** A rope strap, plaited in rescue orange and paper, with a brass carabiner at the bottom. */
-function Lanyard() {
+function Lanyard({ hang }: { hang: boolean }) {
   return (
     <div className="relative mx-auto flex w-[34px] flex-col items-center" aria-hidden>
-      <div className="bd-rope relative h-[96px] w-[30px] border-x-2 border-ink sm:h-[132px]">
+      <div className={cx("bd-rope relative h-[96px] w-[30px] border-x-2 border-ink sm:h-[132px]", hang && "lg:h-[220px]")}>
         <span className="absolute inset-y-0 left-1/2 flex w-[16px] -translate-x-1/2 items-center justify-center bg-paper font-readout text-[8.5px] font-bold uppercase tracking-[0.24em] text-ink [writing-mode:vertical-rl]">
           Lifeline · crew
         </span>
@@ -231,7 +250,7 @@ function Front({ draft, ticket, chart, sheen, hidden }: { draft: Draft; ticket: 
         </div>
         {ticket ? <span className="wl-stamp -rotate-6 rounded-sm border-2 border-safe-ink px-2 py-0.5 font-readout text-[12px] font-bold uppercase tracking-[0.1em] text-safe-ink">Aboard</span> : null}
       </div>
-      <div ref={sheen} className="pointer-events-none absolute inset-y-0 -left-1/2 w-[200%] bg-[linear-gradient(105deg,transparent_38%,rgb(255_255_255/0.32)_47%,transparent_56%)]" aria-hidden />
+      <div ref={sheen} className="pointer-events-none absolute inset-y-0 -left-1/2 w-[200%] will-change-transform bg-[linear-gradient(105deg,transparent_38%,rgb(255_255_255/0.32)_47%,transparent_56%)]" aria-hidden />
     </div>
   );
 }
