@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIRST_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, VAULT, WNEAR_ASSET } from "../src/v3";
+import { PREVIOUS_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, VAULT, WNEAR_ASSET } from "../src/v3";
 
 describe("v3 on testnet", () => {
   it("points the vault at the intents copy, holding test USDC first and testnet wNEAR", () => {
@@ -9,13 +9,14 @@ describe("v3 on testnet", () => {
     expect(INTENTS_CODE_HASH).toBe("BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk");
   });
 
-  it("pins I4's program on a vault separate from the first one", () => {
-    expect(VAULT).not.toBe(FIRST_VAULT);
-    expect(PROGRAM_SHA256).toMatch(/^[0-9a-f]{64}$/);
+  it("pins I7's program on a vault separate from the previous one", () => {
+    expect(VAULT).not.toBe(PREVIOUS_VAULT);
+    expect(PREVIOUS_VAULT).toBe("lifeline-v3b.testnet");
+    expect(PROGRAM_SHA256).toBe("5d1be2480831d2ec9ccefee3868aa62a10d862cd855dd36e8205461e789797ad");
     expect(PROGRAM_URL.endsWith(`/${PROGRAM_SHA256}.wasm`)).toBe(true);
     expect(SETUP.program).toEqual({ sha256: PROGRAM_SHA256, build_target: "wasm32-wasip2", urls: [PROGRAM_URL] });
     expect(SETUP.hl_api).toBe("https://api.hyperliquid-testnet.xyz");
-    expect(SETUP.secrets_ref).toEqual({ account_id: "lifeline-team.testnet", profile: "stand-in-v3b" });
+    expect(SETUP.secrets_ref).toEqual({ account_id: "lifeline-team.testnet", profile: "stand-in-v3c" });
   });
 
   it("gives the user a policy inside the vault's ranges that lets a rescue spend both assets", () => {

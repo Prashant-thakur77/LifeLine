@@ -61,8 +61,10 @@ pub struct Pending {
     pub assets: Vec<String>,
 }
 
+/// `poke2:` since I7 changed `Pending` (one asset became a list): a record in I4's layout under
+/// `poke:` is never read as the new one.
 fn state_key(user: &AccountId) -> Vec<u8> {
-    [b"poke:".as_slice(), user.as_bytes()].concat()
+    [b"poke2:".as_slice(), user.as_bytes()].concat()
 }
 
 pub(crate) fn load_state(user: &AccountId) -> PokeState {
@@ -114,27 +116,33 @@ impl PokeAsset {
     }
 }
 
+/// The most assets a poke offers: the first and the program's limit of 4 fallbacks.
+pub const MAX_OFFERED: usize = 5;
+
 pub fn program_input(i: &ProgramInput) -> String {
-    let mut input = json!({
-        "v": 1,
-        "user": i.user,
-        "hl_address": i.hl_address,
-        "hl_api": i.hl_api,
-        "trigger": i.trigger.to_string(),
-        "target": i.target.to_string(),
-        "destination_asset": quote::HYPERLIQUID_USDC,
-        "refund_to": i.user,
-        "deposit_type": "INTENTS",
-    });
-    if let Some(fields) = input.as_object_mut() {
-        if let Some((first, rest)) = i.assets.split_first() {
-            fields.extend(first.fields());
-            if !rest.is_empty() {
-                fields.insert("fallbacks".into(), Value::Array(rest.iter().map(|a| Value::Object(a.fields())).collect()));
-            }
+    let Some((first, rest)) = i.assets.split_first() else { return String::new() };
+    let mut fields = near_sdk::serde_json::Map::new();
+    // I4's field order, so an input with one asset is byte for byte I4's.
+    fields.insert("v".into(), json!(1));
+    fields.insert("user".into(), json!(i.user));
+    fields.insert("hl_address".into(), json!(i.hl_address));
+    fields.insert("hl_api".into(), json!(i.hl_api));
+    fields.insert("trigger".into(), json!(i.trigger.to_string()));
+    fields.insert("target".into(), json!(i.target.to_string()));
+    let mut asset = first.fields();
+    for key in ["max_amount", "min_amount", "origin_asset"] {
+        if let Some(value) = asset.remove(key) {
+            fields.insert(key.into(), value);
         }
     }
-    input.to_string()
+    fields.insert("destination_asset".into(), json!(quote::HYPERLIQUID_USDC));
+    fields.insert("refund_to".into(), json!(i.user));
+    fields.insert("deposit_type".into(), json!("INTENTS"));
+    fields.extend(asset);
+    if !rest.is_empty() {
+        fields.insert("fallbacks".into(), Value::Array(rest.iter().map(|a| Value::Object(a.fields())).collect()));
+    }
+    Value::Object(fields).to_string()
 }
 
 /// `request_execution`'s arguments, exactly as OutLayer takes them (design §1.2).
@@ -211,6 +219,9 @@ impl Vault {
         // the offer stops there, and nothing after it can be spent.
         let mut offered: Vec<PokeAsset> = vec![];
         for asset in &policy.rescue_assets {
+            if offered.len() == MAX_OFFERED {
+                break;
+            }
             let reserve = self.reserve_of(&user, asset);
             if *asset == usd_asset && reserve >= MIN_RESCUE {
                 offered.push(PokeAsset { asset: asset.clone(), max_amount: allowance.min(reserve), max_usd: None });
