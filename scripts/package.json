@@ -12,7 +12,8 @@
     "demo:mainnet": "tsx src/demo-mainnet.ts",
     "latency": "tsx src/latency.ts",
     "v2-alpha": "tsx src/v2-alpha.ts",
-    "v2-beta": "tsx src/v2-beta.ts"
+    "v2-beta": "tsx src/v2-beta.ts",
+    "v3": "tsx src/v3.ts"
   },
   "dependencies": {
     "@lifeline/hyperliquid": "workspace:*",
