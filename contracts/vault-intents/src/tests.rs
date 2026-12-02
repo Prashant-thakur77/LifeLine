@@ -695,6 +695,12 @@ fn the_programs_input_names_the_asset_and_an_intents_deposit() {
     assert_eq!(usd["min_amount"], "2000000");
     assert!(usd.get("max_usd").is_none());
     assert!(usd.get("fallbacks").is_none(), "one asset: the input is as before");
+    // Byte for byte I4's input, field order included.
+    let text = poke::program_input(&poke::ProgramInput { user: &user, hl_address: "0xab", hl_api: program::HL_API_TESTNET, trigger: 1.5, target: 2.0, assets: std::slice::from_ref(&wnear) });
+    assert_eq!(
+        text,
+        format!(r#"{{"v":1,"user":"{ALICE}","hl_address":"0xab","hl_api":"{}","trigger":"1.5","target":"2","max_amount":"{}","min_amount":"1","origin_asset":"{WNEAR}","destination_asset":"{}","refund_to":"{ALICE}","deposit_type":"INTENTS","max_usd":"25000000","min_usd":"2000000"}}"#, program::HL_API_TESTNET, 5 * NEAR_1, quote::HYPERLIQUID_USDC)
+    );
     let other = input(std::slice::from_ref(&wnear));
     assert_eq!((other["max_usd"].as_str(), other["min_usd"].as_str(), other["min_amount"].as_str()), (Some("25000000"), Some("2000000"), Some("1")));
     assert_eq!(other["refund_to"], ALICE);
