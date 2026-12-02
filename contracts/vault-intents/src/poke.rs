@@ -23,10 +23,14 @@ pub const MIN_POKE_GAS: Gas = Gas::from_tgas(300);
 /// door and refunds what it forwarded: the cap bounds what that can ever cost the vault.
 pub const MAX_DEPOSIT_FACTOR: u128 = 4;
 /// The callback runs the v1 rescue, which needs at least 60 Tgas (B6 kept 80).
-pub const GAS_ON_HEALTH_RESULT: Gas = Gas::from_tgas(80);
+/// v3: 40 more than v2-beta's 80, since the callback now also attaches the verifier's
+/// `mt_transfer` (20) and its own callback (15), and may read up to 200 rescue records.
+pub const GAS_ON_HEALTH_RESULT: Gas = Gas::from_tgas(120);
 /// Held by the vault from each poke for the pending record's storage, and refunded when the
 /// poke settles. Inside NEAR Intents a deposit address needs no token storage.
-pub const POKE_HELD: NearToken = NearToken::from_millinear(1);
+pub const POKE_HELD: NearToken = NearToken::from_millinear(3);
+/// What a poke rescue keeps of the held part: the rescue record's and the paid deposit address's storage.
+pub const RESCUE_STORAGE: NearToken = NearToken::from_millinear(2);
 /// A rescue whose value is within this of what it was allowed counts as as large as it may be.
 pub const FULL_SIZE_SLACK: u128 = 1_000_000;
 
@@ -307,8 +311,12 @@ impl Vault {
                 if approved.min_out_usd < needed && !full_size {
                     return settle(pending.held, "poke_rescue_refused", json!({ "code": "UNDERSIZED", "refusal": "UNDERSIZED: the quote's minimum wouldn't lift health to the target, and a larger rescue was allowed", "needed": U128(needed), "min_out": U128(approved.min_out_usd) }));
                 }
-                // Inside NEAR Intents nothing is paid for the deposit address: all of the held part goes back.
-                Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(pending.held)).detach();
+                // Nothing is paid for the deposit address inside NEAR Intents; the vault keeps only
+                // the new records' storage.
+                let back = pending.held.saturating_sub(RESCUE_STORAGE.as_yoctonear());
+                if back > 0 {
+                    Promise::new(pending.caller.clone()).transfer(NearToken::from_yoctonear(back)).detach();
+                }
                 PromiseOrValue::Promise(self.send_rescue(request, approved, Some(&pending.caller)))
             }
         }
