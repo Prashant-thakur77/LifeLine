@@ -178,7 +178,7 @@ export function CrewBadge({ draft, ticket, reduced, hang = false }: { draft: Dra
 function Lanyard({ hang }: { hang: boolean }) {
   return (
     <div className="relative mx-auto flex w-[34px] flex-col items-center" aria-hidden>
-      <div className={cx("bd-rope relative h-[96px] w-[30px] border-x-2 border-ink sm:h-[132px]", hang && "lg:h-[220px]")}>
+      <div className={cx("bd-rope relative h-[96px] w-[30px] border-x-2 border-ink sm:h-[132px]", hang && "lg:h-[150px]")}>
         <span className="absolute inset-y-0 left-1/2 flex w-[16px] -translate-x-1/2 items-center justify-center bg-paper font-readout text-[8.5px] font-bold uppercase tracking-[0.24em] text-ink [writing-mode:vertical-rl]">
           Lifeline · crew
         </span>
