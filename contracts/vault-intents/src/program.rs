@@ -23,6 +23,11 @@ pub const MAX_SECONDS: u32 = 180;
 /// The run reads Hyperliquid three times and 1Click twice: under this it would fail on purpose.
 pub const MIN_INSTRUCTIONS: u64 = 1_000_000_000;
 pub const MIN_SECONDS: u32 = 10;
+/// The least a vault may ask a poke to attach: 0.05 NEAR. It can't change once the vault is
+/// keyless, and the vault forwards all but POKE_HELD to OutLayer, whose estimate for one run was
+/// 0.0245 NEAR on 2 December 2026, so this leaves about twice that. What a run doesn't use is
+/// refunded to the poker.
+pub const MIN_POKE_DEPOSIT: u128 = 50_000_000_000_000_000_000_000;
 
 const KEY: &[u8] = b"poke_setup";
 
@@ -113,8 +118,8 @@ impl PokeSetup {
             Some(s) if !is_profile(&s.profile) => return Err("secrets_ref.profile must be 1 to 64 letters, digits, - or _".into()),
             _ => {}
         }
-        if self.poke_min_deposit.0 == 0 {
-            return Err("poke_min_deposit must be above 0".into());
+        if self.poke_min_deposit.0 < MIN_POKE_DEPOSIT {
+            return Err("poke_min_deposit must be at least 0.05 NEAR".into());
         }
         Ok(())
     }
@@ -146,7 +151,7 @@ mod tests {
             limits: Limits { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
             hl_api: HL_API_TESTNET.into(),
             secrets_ref: Some(SecretsRef { account_id: "lifeline-team.testnet".parse().unwrap(), profile: "stand-in".into() }),
-            poke_min_deposit: U128(30_000_000_000_000_000_000_000),
+            poke_min_deposit: U128(MIN_POKE_DEPOSIT),
         }
     }
 
@@ -180,6 +185,8 @@ mod tests {
             (PokeSetup { secrets_ref: None, ..base() }, "mainnet"),
             (PokeSetup { secrets_ref: Some(SecretsRef { profile: "a/b".into(), ..base().secrets_ref.unwrap() }), ..base() }, "profile"),
             (PokeSetup { poke_min_deposit: U128(0), ..base() }, "poke_min_deposit"),
+            (PokeSetup { poke_min_deposit: U128(30_000_000_000_000_000_000_000), ..base() }, "0.05 NEAR"),
+            (PokeSetup { poke_min_deposit: U128(MIN_POKE_DEPOSIT - 1), ..base() }, "0.05 NEAR"),
         ];
         for (setup, why) in cases {
             let problem = setup.check().expect_err(why);

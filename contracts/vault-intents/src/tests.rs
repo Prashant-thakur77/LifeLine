@@ -25,7 +25,7 @@ const ZERO: NearToken = NearToken::from_yoctonear(0);
 const ONE: NearToken = NearToken::from_yoctonear(1);
 /// 1Click's flat fee for delivering to Hyperliquid, 8 decimals: 0.3153 USDC.
 const FEE: u128 = 31_530_000;
-const POKE_DEPOSIT: NearToken = NearToken::from_millinear(30);
+const POKE_DEPOSIT: NearToken = NearToken::from_millinear(50);
 
 fn acc(id: &str) -> AccountId {
     id.parse().unwrap()

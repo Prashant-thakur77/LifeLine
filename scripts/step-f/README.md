@@ -14,7 +14,7 @@ Step F puts `contracts/vault-intents` on mainnet as `vault-v3.lifeline-hq.near`,
 | Verifier | `intents.near`, code hash `BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk`, the code testnet's copy runs |
 | Assets | native USDC (`nep141:17208628…133a1`, the USD asset), then `nep141:wrap.near` |
 | Quote signer | 1Click's real key, `ed25519:reYaWhvwu8Jzo3WUM3zhn6VrhuMEF4eADL17qtRVifc`. No stand-in key exists on mainnet: `secrets_ref` is null, so the program runs in mainnet mode and asks 1Click for live quotes |
-| OutLayer | `outlayer.near`, results only from `worker.outlayer.near`; limits 2 billion instructions, 128 MB, 30 s; a poke attaches at least 0.03 NEAR (OutLayer's own estimate for a run is 0.0245) |
+| OutLayer | `outlayer.near`, results only from `worker.outlayer.near`; limits 2 billion instructions, 128 MB, 30 s; a poke attaches at least 0.05 NEAR, the floor the vault's setup check now holds every v3 vault to (OutLayer's own estimate for a run is 0.0245) |
 | Program | SHA-256 `f29f9c8a…6cb`, 569,773 bytes, the reproducible build testnet's v3d runs. Mirrors: `https://lifeline-hq.near.fastfs.io/outlayer.near/<sha>.wasm` (uploaded in F3), then testnet's served copy. The worker refuses bytes that don't match the hash |
 
 FastFS serves mainnet files at `https://{signer}.fastfs.io/{receiver}/{path}`, and its certificate covers one name under `.near.fastfs.io`: `lifeline-hq.near.fastfs.io` works over https and `vault-v3.lifeline-hq.near.fastfs.io` fails TLS (checked 3 December 2026). So the team account uploads the program, not the vault.
@@ -37,7 +37,7 @@ After F7 a user can set a policy, deposit and be rescued, and anyone can poke. T
 
 ## What it costs
 
-From the dry run on 2 December 2026, about 19:30 UTC (gas price 1e8 yoctoNEAR, gas held at the 1e9 purchase floor while a transaction runs, storage 1 NEAR per 100 kB, an account creation charge of 0.007 NEAR, the vault planned at v3d's 347,864 bytes; `--wasm` re-plans with the real build):
+From the dry run on 2 December 2026, about 21:00 UTC (gas price 1e8 yoctoNEAR, gas held at the 1e9 purchase floor while a transaction runs, storage 1 NEAR per 100 kB, an account creation charge of 0.007 NEAR, the vault planned at v3d's 347,864 bytes; `--wasm` re-plans with the real build):
 
 | Step | Signer | Deposits and charges (NEAR) | Gas, at most (Tgas) | Spent, at most (NEAR) | Held while it runs (NEAR) | USDC |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -65,5 +65,5 @@ From the dry run on 2 December 2026, about 19:30 UTC (gas price 1e8 yoctoNEAR, g
 
 - OutLayer's operator. On 29 November 2026 `outlayer.near` and `worker.outlayer.near` still shared one full-access key, which could post any output as a worker's (docs/v2-design.md §1.4, R1). The vault bounds what any answer can do: it pays only what a quote signed by 1Click's key allows, to the user's own Hyperliquid address, within the user's caps.
 - 1Click's quote key, and its settlement of INTENTS deposits, proven once with 3 USDC from a plain account. That payment sent no memo; the vault's `mt_transfer` carries `"Lifeline rescue <quote_id>"`, which wasn't tried on mainnet.
-- OutLayer's price. A poke must attach at least 0.03 NEAR; the vault keeps 0.003 for its records and forwards the rest, 0.027, to OutLayer, whose estimate for a run is 0.0245 today: 1.1 times headroom. A poker can always attach more, but the minimum is fixed once the vault is keyless, so a price rise over about 10% means pokes at the minimum fail and pokers must attach more. Raising the minimum to 0.05 before F4 is worth deciding.
+- OutLayer's price. A poke must attach at least 0.05 NEAR (raised from testnet's 0.03, approved by Soham on 2 December 2026); the vault keeps 0.003 for its records and forwards the rest, 0.047, to OutLayer, whose estimate for a run is 0.0245 today: about 1.9 times headroom. A poker can always attach more, up to 4 times the minimum, and what a run doesn't use is refunded. The minimum is fixed once the vault is keyless, so if OutLayer's price ever rose past what 4 times the minimum forwards, pokes would stop for good; users could still withdraw.
 - FastFS or testnet FastFS staying up to serve the program. If both mirrors go away, pokes stop and the vault can't be changed; users can still withdraw.
