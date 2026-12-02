@@ -470,3 +470,143 @@ fn rounding_up_never_pushes_the_value_over_the_dollar_cap() {
     assert!((amount as f64 * price).floor() as u128 / 100 <= 25_000_000);
     assert!((amount as f64 * price).floor() as u128 / 100 >= 24_999_000);
 }
+
+/// R-I7: a v3 input whose first asset is `first` (wNEAR priced in dollars) with testnet
+/// USDC as a fallback.
+fn with_usdc_fallback(first_amount: &str) -> String {
+    input(
+        "alice.lifeline-team.testnet",
+        HL_TESTNET,
+        WNEAR_TESTNET,
+        first_amount,
+        json!({ "deposit_type": "INTENTS", "max_usd": "3000000", "min_usd": "2000000", "min_amount": "0",
+                "fallbacks": [{ "origin_asset": TESTNET_USDC, "max_amount": "3000000", "min_amount": "2000000" }] }),
+    )
+}
+
+/// 0.01 wNEAR: $0.029 at $2.90.
+const DUST_NEAR: &str = "10000000000000000000000";
+
+#[test]
+fn r_i7_wnear_dust_ahead_of_usdc_is_skipped_and_usdc_rescues() {
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), Ok(Reply::Signed { per_unit: 99.99 }), ok(state(1.25))]);
+    let out = run(&with_usdc_fallback(DUST_NEAR), &mut net, &testnet(), &test_signer());
+    assert_eq!(out["decision"], "rescue", "{out}");
+    assert_eq!(net.sent, ["clearinghouseState", "userAbstraction", "quote (dry)", "quote (dry)", "clearinghouseState"]);
+    assert_eq!(net.quotes[0]["originAsset"], WRAP_NEAR, "wNEAR is priced first");
+    assert_eq!(net.quotes[1]["originAsset"], USDC, "then USDC's fee quote");
+    assert_eq!(out["skipped"], json!([WNEAR_TESTNET]));
+    let r = &out["rescue"];
+    assert_eq!(r["token"], "usdc.lifeline-team.testnet");
+    let q: Value = serde_json::from_str(r["quote"].as_str().unwrap()).unwrap();
+    passes_v3_vault_checks(&q, "alice.lifeline-team.testnet", TESTNET_USDC, r["amount"].as_str().unwrap(), true);
+    assert!(is_signed(r["quote"].as_str().unwrap(), r["signature"].as_str().unwrap(), &test_signer()));
+    assert!(out.to_string().len() <= MAX_ANSWER_BYTES);
+}
+
+#[test]
+fn r_i7_one_clicks_too_low_refusals_count_as_dust() {
+    for refusal in ["HTTP 400: Amount is too low for bridge, try at least 1719804962654297688004", "HTTP 400: Amount is too low for the destination chain"] {
+        let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Err(refusal.into()), Ok(Reply::Signed { per_unit: 99.99 }), ok(state(1.25))]);
+        let out = run(&with_usdc_fallback(DUST_NEAR), &mut net, &testnet(), &test_signer());
+        assert_eq!(out["decision"], "rescue", "{refusal}: {out}");
+        assert_eq!(out["rescue"]["token"], "usdc.lifeline-team.testnet");
+        assert_eq!(out["skipped"], json!([WNEAR_TESTNET]));
+    }
+}
+
+#[test]
+fn r_i7_any_other_miss_is_still_unknown_and_tries_nothing_else() {
+    for (refusal, reason) in [
+        ("HTTP 400: tokenIn is not valid", "the dry quote was refused: HTTP 400: tokenIn is not valid"),
+        ("HTTP 500", "the dry quote was refused: HTTP 500"),
+        ("HTTP 400: Internal server error", "the dry quote was refused: HTTP 400: Internal server error"),
+        ("HTTP 429: Amount is too low", "the dry quote was refused: HTTP 429: Amount is too low"),
+    ] {
+        let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Err(refusal.into()), ok(recorded_dry()), ok(state(1.25))]);
+        let out = run(&with_usdc_fallback(TEN_NEAR), &mut net, &testnet(), &test_signer());
+        assert_eq!(out["decision"], "unknown", "{refusal}");
+        assert_eq!(out["reason"], reason);
+        assert_eq!(net.sent.len(), 3, "{refusal}: the fallback is never priced");
+    }
+}
+
+#[test]
+fn r_i7_a_wnear_reserve_that_is_not_dust_is_spent_and_the_fallback_untouched() {
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), ok(state(1.25))]);
+    let out = run(&with_usdc_fallback(TEN_NEAR), &mut net, &testnet(), &test_signer());
+    assert_eq!(out["decision"], "rescue", "{out}");
+    assert_eq!(net.sent, ["clearinghouseState", "userAbstraction", "quote (dry)", "clearinghouseState"]);
+    assert_eq!(out["rescue"]["token"], "wrap.testnet");
+    assert!(out.get("skipped").is_none());
+    // $2.50 of wNEAR: worth more than the $2 floor though under the $3 cap, so spent whole.
+    let small = "862068965517241379310345";
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), ok(state(1.25))]);
+    let out = run(&with_usdc_fallback(small), &mut net, &testnet(), &test_signer());
+    assert_eq!(out["rescue"]["token"], "wrap.testnet", "{out}");
+    assert_eq!(out["rescue"]["amount"], small);
+}
+
+#[test]
+fn r_i7_when_every_asset_is_dust_the_answer_is_unknown_naming_each() {
+    let text = input(
+        "alice.lifeline-team.testnet",
+        HL_TESTNET,
+        WNEAR_TESTNET,
+        DUST_NEAR,
+        json!({ "deposit_type": "INTENTS", "max_usd": "3000000", "min_usd": "2000000", "min_amount": "0",
+                "fallbacks": [{ "origin_asset": TESTNET_USDC, "max_amount": "1000000", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }] }),
+    );
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), Err("HTTP 400: Amount is too low for the destination chain".into())]);
+    let out = run(&text, &mut net, &testnet(), &test_signer());
+    assert_eq!(out["decision"], "unknown");
+    assert_eq!(
+        out["reason"],
+        "every asset is too small for a rescue: nep141:wrap.testnet: the reserve is worth less than the smallest rescue; nep141:usdc.lifeline-team.testnet: the dry quote was refused: HTTP 400: Amount is too low for the destination chain"
+    );
+    assert!(out.get("rescue").is_none());
+}
+
+#[test]
+fn r_i7_on_mainnet_the_usdc_fallback_gets_a_live_intents_quote() {
+    let user = "alice.near";
+    let text = input(user, HL_MAINNET, WRAP_NEAR, DUST_NEAR, json!({ "deposit_type": "INTENTS", "max_usd": "3000000", "min_usd": "2000000", "min_amount": "0",
+        "fallbacks": [{ "origin_asset": USDC, "max_amount": "3000000", "min_amount": "2000000" }] }));
+    let mut net = Fake::new(vec![
+        ok(state(1.3)), ok(json!("default")), Err("HTTP 400: Amount is too low for bridge, try at least 1719804962654297688004".into()),
+        Ok(Reply::Signed { per_unit: 99.99 }), Ok(Reply::Signed { per_unit: 99.99 }), ok(state(1.25)),
+    ]);
+    let out = run(&text, &mut net, &mainnet(), &test_signer());
+    assert_eq!(out["decision"], "rescue", "{out}");
+    assert_eq!(net.sent, ["clearinghouseState", "userAbstraction", "quote (dry)", "quote (dry)", "quote (live)", "clearinghouseState"]);
+    let amount = out["rescue"]["amount"].as_str().unwrap();
+    assert_eq!(net.quotes[2], request_as(&Ask { amount, recipient: HL, refund_to: user, origin_asset: USDC, dry: false, now_ms: NOW_MS }, DepositType::Intents));
+    assert_eq!(out["rescue"]["token"], &USDC[7..]);
+    assert_eq!(out["skipped"], json!([WRAP_NEAR]));
+}
+
+#[test]
+fn r_i7_bad_fallbacks_are_unknown_before_any_request() {
+    let user = "alice.lifeline-team.testnet";
+    let usdc = json!({ "origin_asset": TESTNET_USDC, "max_amount": "3000000", "min_amount": "2000000" });
+    let with = |fallbacks: Value| input(user, HL_TESTNET, WNEAR_TESTNET, TEN_NEAR, json!({ "max_usd": "3000000", "min_usd": "2000000", "min_amount": "0", "fallbacks": fallbacks }));
+    for (text, reason) in [
+        (with(json!("usdc")), "the input's fallbacks aren't a list of at most 4 assets"),
+        (with(json!([usdc, usdc, usdc, usdc, usdc])), "the input's fallbacks aren't a list of at most 4 assets"),
+        (with(json!(["usdc"])), "a fallback isn't an object"),
+        (with(json!([{ "origin_asset": TESTNET_USDC, "max_amount": "3 USDC", "min_amount": "2000000" }])), "a fallback's fields aren't valid"),
+        (with(json!([{ "origin_asset": TESTNET_USDC, "max_amount": "3000000" }])), "a fallback's fields aren't valid"),
+        (with(json!([usdc, usdc])), "an asset is listed twice"),
+        (with(json!([{ "origin_asset": WNEAR_TESTNET, "max_amount": "1", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }])), "an asset is listed twice"),
+        (with(json!([{ "origin_asset": "nep141:usdt.fakes.testnet", "max_amount": "1", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }])), "no mainnet price for this testnet asset"),
+    ] {
+        let mut net = Fake::new(vec![]);
+        let out = run(&text, &mut net, &testnet(), &test_signer());
+        assert!(net.sent.is_empty(), "{text}");
+        assert_eq!(out["decision"], "unknown", "{text}");
+        assert_eq!(out["reason"], reason, "{text}");
+    }
+    // An empty list is today's input.
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), ok(state(1.25))]);
+    assert_eq!(run(&with(json!([])), &mut net, &testnet(), &test_signer())["decision"], "rescue");
+}
