@@ -1,0 +1,27 @@
+{
+  "intents": "intents.near",
+  "assets": [
+    "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+    "nep141:wrap.near"
+  ],
+  "quote_signer": "ed25519:reYaWhvwu8Jzo3WUM3zhn6VrhuMEF4eADL17qtRVifc",
+  "setup": {
+    "outlayer": "outlayer.near",
+    "program": {
+      "sha256": "f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb",
+      "build_target": "wasm32-wasip2",
+      "urls": [
+        "https://lifeline-hq.near.fastfs.io/outlayer.near/f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb.wasm",
+        "https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb.wasm"
+      ]
+    },
+    "limits": {
+      "max_instructions": 2000000000,
+      "max_memory_mb": 128,
+      "max_execution_seconds": 30
+    },
+    "hl_api": "https://api.hyperliquid.xyz",
+    "secrets_ref": null,
+    "poke_min_deposit": "30000000000000000000000"
+  }
+}

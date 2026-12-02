@@ -177,6 +177,23 @@ fn new_vault() -> Vault {
     Vault::new(acc(INTENTS), vec![USDC.into(), WNEAR.into()], test_signer_key(), Some(testnet_setup()))
 }
 
+/// Step F's mainnet init arguments, the same file scripts/src/step-f.ts sends (its test checks
+/// that), are accepted by `new` as they are, and read back unchanged.
+#[test]
+fn step_f_mainnet_init_args_are_accepted() {
+    fresh_chain();
+    let args: Value = near_sdk::serde_json::from_str(include_str!("../../../scripts/step-f/init-args.json")).unwrap();
+    let assets: Vec<String> = near_sdk::serde_json::from_value(args["assets"].clone()).unwrap();
+    let setup: program::PokeSetup = near_sdk::serde_json::from_value(args["setup"].clone()).unwrap();
+    let vault = Vault::new(acc(args["intents"].as_str().unwrap()), assets.clone(), args["quote_signer"].as_str().unwrap().into(), Some(setup));
+    let config = near_sdk::serde_json::to_value(vault.get_config()).unwrap();
+    assert_eq!(config["intents"], "intents.near");
+    assert_eq!(config["usd_asset"], "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1");
+    assert_eq!(config["assets"], near_sdk::serde_json::json!(assets));
+    assert_eq!(config["quote_signer"], "ed25519:reYaWhvwu8Jzo3WUM3zhn6VrhuMEF4eADL17qtRVifc");
+    assert_eq!(near_sdk::serde_json::to_value(vault.get_program()).unwrap(), args["setup"]);
+}
+
 /// Deposits through the verifier, as `mt_transfer_call` delivers them.
 fn mt_deposit(vault: &mut Vault, from: &str, asset: &str, amount: u128) -> Vec<U128> {
     as_(INTENTS, ZERO, START);

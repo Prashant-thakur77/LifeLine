@@ -432,6 +432,7 @@ pnpm --filter keeper live         # the real keeper: reads .env (see .env.exampl
 pnpm demo:tidepool                # the Tidepool testnet run: sends 3 test USDC from NEAR_TESTNET_ACCOUNT to HL_TESTNET_ADDRESS
 pnpm settlement check             # mainnet, read-only: the settlement account's balances and a dry INTENTS quote
 pnpm settlement pay --send        # mainnet, real money (3 USDC): a live INTENTS quote paid with mt_transfer on intents.near, watched to the end
+pnpm step-f [--wasm <path>]       # mainnet, read-only: step F's dry run for the keyless v3 vault, with each step's NEAR and USDC; --send is refused (scripts/step-f/README.md)
 pnpm --filter web dev             # the dashboard at http://localhost:3000
 pnpm --filter keeper cf:dev       # the sim keeper on Cloudflare's runtime, locally
 pnpm --filter web cf:dev          # the built dashboard on Cloudflare's runtime
