@@ -1,6 +1,6 @@
 /**
  * The 1Click settlement check on NEAR mainnet: a plain account (no contract, not the vault) pays
- * a live INTENTS quote with a plain mt_transfer on intents.near, exactly as the v3 vault pays a
+ * a live INTENTS quote with a plain mt_transfer on intents.near, as the v3 vault pays a
  * rescue, and the run watches 1Click's status and the Hyperliquid perps balance until it's final.
  *
  *   pnpm settlement check          read the account, its balances and a dry INTENTS quote. Sends nothing.

@@ -105,7 +105,10 @@ export function quoteProblems(raw: RawQuote, sent: ReturnType<typeof quoteReques
   return problems;
 }
 
-/** The v3 vault's payment (contracts/vault-intents, send_rescue): mt_transfer on the verifier, 1 yoctoNEAR, 20 Tgas. */
+/**
+ * The v3 vault's payment (contracts/vault-intents, send_rescue): mt_transfer on the verifier, 1 yoctoNEAR,
+ * 20 Tgas. The vault also sends the memo "Lifeline rescue <quote_id>"; this check sent none.
+ */
 export function mtTransfer(depositAddress: string, amount: string) {
   if (!IMPLICIT.test(depositAddress)) throw new Error(`${depositAddress} isn't a deposit address`);
   if (!/^\d+$/.test(amount) || BigInt(amount) <= 0n || BigInt(amount) > MAX_AMOUNT) throw new Error(`refusing to send ${amount}`);

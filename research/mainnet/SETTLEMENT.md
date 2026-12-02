@@ -1,6 +1,6 @@
 # 1Click settles a plain `mt_transfer` into an INTENTS deposit address (mainnet)
 
-On 2 December 2026, 18:02 UTC, 3 USDC held inside `intents.near` was paid to a live 1Click INTENTS deposit address with a plain NEP-245 `mt_transfer`, the same call the v3 vault (`contracts/vault-intents`, `send_rescue`) makes. 1Click settled it: **2.683794 USDC reached the Hyperliquid perps balance 43.2 s after the payment's block**, by Hyperliquid's ledger time, and 1Click reported `SUCCESS` at 102.6 s. Nothing was refunded.
+On 2 December 2026, 18:02 UTC, 3 USDC held inside `intents.near` was paid to a live 1Click INTENTS deposit address with a plain NEP-245 `mt_transfer`, the call the v3 vault (`contracts/vault-intents`, `send_rescue`) makes, without its memo (see below). 1Click settled it: **2.683794 USDC reached the Hyperliquid perps balance 43.2 s after the payment's block**, by Hyperliquid's ledger time, and 1Click reported `SUCCESS` at 102.6 s. Nothing was refunded.
 
 This closes the open question R-I2 in [docs/v3-intents.md](../../docs/v3-intents.md): on testnet the vault can only pay the stand-in settler, because 1Click has no testnet.
 
@@ -41,7 +41,7 @@ This closes the open question R-I2 in [docs/v3-intents.md](../../docs/v3-intents
 
 ## What this doesn't prove
 
-- The payer was a plain account, not the v3 vault. The call is the same (`mt_transfer`, token, amount, deposit address, no memo, no approval), but the v3 vault itself has only run on testnet.
+- The payer was a plain account, not the v3 vault, and the call differs in one field. Both are `mt_transfer` on `intents.near` with 1 yoctoNEAR, the token, the exact amount, the deposit address and no approval; this check sent `memo: null`, while the vault sends `memo: "Lifeline rescue <quote_id>"` (`contracts/vault-intents/src/lib.rs`, `send_rescue`). A memo is free text in the verifier's `mt_transfer` event, and this check didn't test whether 1Click reads it. The v3 vault itself has only run on testnet.
 - One payment of one size on one route (NEAR USDC inside `intents.near` to Hyperliquid perps USDC). Dust, other assets and refunds weren't exercised on mainnet.
 
 ## Run it yourself
