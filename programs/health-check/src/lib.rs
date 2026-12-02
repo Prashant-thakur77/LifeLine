@@ -296,9 +296,11 @@ fn priced_rescue(net: &mut dyn Net, input: &Input, asset: &Asset, usd: &UsdLimit
     if worth(amount) / 100 > digits(&usd.max).unwrap_or(0) {
         amount -= 1;
     }
-    // Only a reserve spent whole can fall under the floor: that is dust.
     if amount == 0 || worth(amount) / 100 < usd.min {
-        return Err(dust("the reserve is worth less than the smallest rescue"));
+        // Dust only when the whole reserve is worth less; otherwise rounding to whole base units
+        // left no amount between the floor and the cap, which another asset can't fix.
+        let why = "the reserve is worth less than the smallest rescue";
+        return Err(if amount == reserve { dust(why) } else { fail(why) });
     }
     let (Ok(worth), Ok(fee)) = (i128::try_from(worth(amount)), i128::try_from(fee)) else { return Err(fail("the dry quote's price can't be read")) };
     if worth <= fee {
@@ -360,16 +362,16 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     if env.stand_in_key.is_none() && input.info_url != format!("{}/info", read::HL_MAINNET) {
         return finish(base, "unknown", "a live 1Click quote pays Hyperliquid mainnet, not the API this vault names");
     }
-    // An asset priced in dollars needs a mainnet price, known before any request.
-    let mut twins = Vec::with_capacity(input.assets.len());
-    for asset in &input.assets {
-        twins.push(match &asset.usd {
-            None => None,
-            Some(_) => match price_twin(&asset.origin_asset, env.stand_in_key.is_some()) {
-                Some(twin) => Some(twin.to_owned()),
-                None => return finish(base, "unknown", "no mainnet price for this testnet asset"),
-            },
-        });
+    // An asset priced in dollars needs a mainnet price: for the first asset, known before any
+    // request; a fallback without one fails only if the run reaches it.
+    const NO_TWIN: &str = "no mainnet price for this testnet asset";
+    let twins: Vec<Option<Option<String>>> = input
+        .assets
+        .iter()
+        .map(|asset| asset.usd.as_ref().map(|_| price_twin(&asset.origin_asset, env.stand_in_key.is_some()).map(str::to_owned)))
+        .collect();
+    if matches!(twins.first(), Some(Some(None))) {
+        return finish(base, "unknown", NO_TWIN);
     }
 
     // Requests 1 and 2.
@@ -392,7 +394,12 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
     let mut skipped: Vec<(&str, String)> = vec![];
     let mut chosen = None;
     for (asset, twin) in input.assets.iter().zip(&twins) {
-        match size_asset(net, &input, asset, twin.as_deref(), &first, env, fee_refund_to, one_click) {
+        let twin = match twin {
+            Some(None) => return finish(out, "unknown", NO_TWIN),
+            Some(Some(twin)) => Some(twin.as_str()),
+            None => None,
+        };
+        match size_asset(net, &input, asset, twin, &first, env, fee_refund_to, one_click) {
             Ok((amount, priced)) => {
                 chosen = Some((asset, amount, priced));
                 break;
@@ -460,6 +467,10 @@ pub fn bounded(answer: Value) -> Value {
         return answer;
     }
     let Value::Object(mut out) = answer else { return answer };
+    // The list of skipped assets is only an explanation: it goes first, never the rescue.
+    if out.remove("skipped").is_some() && Value::Object(out.clone()).to_string().len() <= MAX_ANSWER_BYTES {
+        return Value::Object(out);
+    }
     out.remove("rescue");
     finish(out, "unknown", "the answer would be over 2048 bytes")
 }

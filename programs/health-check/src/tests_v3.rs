@@ -598,7 +598,6 @@ fn r_i7_bad_fallbacks_are_unknown_before_any_request() {
         (with(json!([{ "origin_asset": TESTNET_USDC, "max_amount": "3000000" }])), "a fallback's fields aren't valid"),
         (with(json!([usdc, usdc])), "an asset is listed twice"),
         (with(json!([{ "origin_asset": WNEAR_TESTNET, "max_amount": "1", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }])), "an asset is listed twice"),
-        (with(json!([{ "origin_asset": "nep141:usdt.fakes.testnet", "max_amount": "1", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }])), "no mainnet price for this testnet asset"),
     ] {
         let mut net = Fake::new(vec![]);
         let out = run(&text, &mut net, &testnet(), &test_signer());
@@ -609,4 +608,40 @@ fn r_i7_bad_fallbacks_are_unknown_before_any_request() {
     // An empty list is today's input.
     let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), ok(state(1.25))]);
     assert_eq!(run(&with(json!([])), &mut net, &testnet(), &test_signer())["decision"], "rescue");
+}
+
+#[test]
+fn r_i7_a_fallback_without_a_price_fails_only_when_reached() {
+    let user = "alice.lifeline-team.testnet";
+    let twinless = json!([{ "origin_asset": "nep141:usdt.fakes.testnet", "max_amount": "1", "min_amount": "0", "max_usd": "3000000", "min_usd": "2000000" }]);
+    let text = |first: &str| input(user, HL_TESTNET, WNEAR_TESTNET, first, json!({ "max_usd": "3000000", "min_usd": "2000000", "min_amount": "0", "fallbacks": twinless }));
+    // The first asset rescues: the fallback is never looked at.
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), ok(state(1.25))]);
+    assert_eq!(run(&text(TEN_NEAR), &mut net, &testnet(), &test_signer())["rescue"]["token"], "wrap.testnet");
+    // The first asset is dust: reaching the fallback with no price is unknown.
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 })]);
+    let out = run(&text(DUST_NEAR), &mut net, &testnet(), &test_signer());
+    assert_eq!((out["decision"].as_str(), out["reason"].as_str()), (Some("unknown"), Some("no mainnet price for this testnet asset")));
+}
+
+#[test]
+fn r_i7_a_fail_on_a_fallback_after_a_dust_skip_is_unknown() {
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), Ok(Reply::Signed { per_unit: 2.9e-16 }), Err("HTTP 503".into())]);
+    let out = run(&with_usdc_fallback(DUST_NEAR), &mut net, &testnet(), &test_signer());
+    assert_eq!(out["decision"], "unknown");
+    assert_eq!(out["reason"], "the dry quote was refused: HTTP 503");
+    assert!(out.get("rescue").is_none());
+}
+
+#[test]
+fn r_i7_an_answer_too_long_with_skipped_drops_the_list_not_the_rescue() {
+    let mut out = Map::new();
+    out.insert("v".into(), json!(1));
+    out.insert("rescue".into(), json!({ "quote": "q".repeat(1900) }));
+    out.insert("skipped".into(), json!(vec!["nep141:eth-0x0000000000000000000000000000000000000000.omft.near"; 4]));
+    let answer = bounded(finish(out, "rescue", "under the trigger on both reads"));
+    assert_eq!(answer["decision"], "rescue");
+    assert!(answer.get("skipped").is_none());
+    assert!(answer.get("rescue").is_some());
+    assert!(answer.to_string().len() <= MAX_ANSWER_BYTES);
 }
