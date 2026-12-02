@@ -207,9 +207,11 @@ function DeploymentChecks({ d, run, onReport }: { d: Deployment; run: number; on
   }, run);
 
   const states = d.refusal ? { keeperKeys, code, vaultKeys, vaultConfig, refusal } : { keeperKeys, code, vaultKeys, vaultConfig };
+  // One string of every card's state (states is a new object each render): the effect reports only when one changes.
+  const summary = Object.entries(states).map(([key, outcome]) => `${key}=${reported(outcome)}`).join(",");
   useEffect(() => {
     for (const [key, outcome] of Object.entries(states)) onReport(`${d.network}:${key}`, reported(outcome));
-  });
+  }, [summary, d.network, onReport]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-6 [&>*]:min-w-0 [&>*]:lg:col-span-3 [&>*:nth-child(-n+3)]:lg:col-span-2">
@@ -249,7 +251,8 @@ function KeylessCheck({ run, onReport }: { run: number; onReport: Report }) {
     const [account, metadata, keys] = await Promise.all([rpc<AccountView>(d.rpcUrl, calls.account(d.vault)), sourceMetadata(d), rpc<Keys>(d.rpcUrl, calls.keys(d.vault))]);
     return judgeKeylessVault(account, metadata, keys.keys, d.vaultCodeHash);
   }, run);
-  useEffect(() => onReport("keyless", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("keyless", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="Nobody holds a key to this vault"
@@ -288,7 +291,8 @@ function KeylessRescueCheck({ run, onReport }: { run: number; onReport: Report }
       codeHash: testnet.vaultCodeHash,
     });
   }, run);
-  useEffect(() => onReport("keyless-rescue", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("keyless-rescue", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="Keyless vault, first test rescue"
@@ -317,7 +321,8 @@ function MainnetRefusalsCheck({ run, onReport }: { run: number; onReport: Report
   const rpcUrl = DEPLOYMENTS.find((x) => x.network === "mainnet")!.archivalRpcUrl;
   const requests = MAINNET_REFUSALS.map((r) => calls.tx(r.txHash, REFUSAL_LAB.keeper));
   const outcome = useCheck(async () => judgeMainnetRefusals(await Promise.all(requests.map((call) => rpc<TxStatus>(rpcUrl, call)))), run);
-  useEffect(() => onReport("mainnet-refusals", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("mainnet-refusals", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="Five attacks with the keeper's own key, all refused"
@@ -343,7 +348,8 @@ function KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }) 
     const balance = depositAddress ? viewResult<string>(await rpc<ViewAnswer>(rpcUrl, calls.view(token, "ft_balance_of", { account_id: depositAddress }))) : null;
     return judgeKeylessPoke(account, keys.keys, tx, balance);
   }, run);
-  useEffect(() => onReport("v2:keyless-poke", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("v2:keyless-poke", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="A stranger's poke, a rescue from a keyless vault"
@@ -381,7 +387,8 @@ function V3KeylessPokeCheck({ run, onReport }: { run: number; onReport: Report }
     const held = depositAddress ? viewResult<string>(await rpc<ViewAnswer>(rpcUrl, calls.view(P.intents, "mt_balance_of", { account_id: depositAddress, token_id: P.asset }))) : null;
     return judgeV3KeylessPoke(account, keys.keys, { ...intents, keys: intentsKeys.keys }, tx, held, { tx: deletedTx, height: deletedAt, pokeHeight: pokedAt });
   }, run);
-  useEffect(() => onReport("v3:keyless-poke", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("v3:keyless-poke", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="A stranger's poke, paid inside NEAR Intents by a keyless vault"
@@ -423,7 +430,8 @@ function MainnetSettlementCheck({ run, onReport }: { run: number; onReport: Repo
     ]);
     return judgeMainnetSettlement(txs, status, ledger);
   }, run);
-  useEffect(() => onReport("v3:mainnet-settlement", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("v3:mainnet-settlement", outcomeReported), [outcomeReported, onReport]);
   return (
     <CheckCard
       claim="1Click settles the payout path on mainnet"
@@ -478,12 +486,13 @@ function V2BetaChecks({ run, onReport }: { run: number; onReport: Report }) {
       live = false;
     };
   }, [run, rpcUrl]);
+  const v2 = { bytes: reported(bytes), attested: reported(attested), keys: reported(keys), vault: vault === "not deployed" ? ("nothing to check" as const) : reported(vault) };
   useEffect(() => {
-    onReport("v2:bytes", reported(bytes));
-    onReport("v2:attested", reported(attested));
-    onReport("v2:keys", reported(keys));
-    onReport("v2:vault", vault === "not deployed" ? "nothing to check" : reported(vault));
-  });
+    onReport("v2:bytes", v2.bytes);
+    onReport("v2:attested", v2.attested);
+    onReport("v2:keys", v2.keys);
+    onReport("v2:vault", v2.vault);
+  }, [v2.bytes, v2.attested, v2.keys, v2.vault, onReport]);
   return (
     <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
       <CheckCard claim="The program is the pinned build" outcome={bytes} rpcUrl={rpcUrl} requests={[]} links={[{ label: "The program on FastFS", href: V2_PROGRAM.url }]} />
@@ -521,7 +530,8 @@ function ReceiptsCheck({ run, onReport }: { run: number; onReport: Report }) {
     if (witness) saveWitness(base, witness);
     return judged;
   }, run);
-  useEffect(() => onReport("log:receipts", reported(outcome)));
+  const outcomeReported = reported(outcome);
+  useEffect(() => onReport("log:receipts", outcomeReported), [outcomeReported, onReport]);
   return (
     <Card className="p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
