@@ -6,6 +6,11 @@
 //! quote the vault will check (request 5, or on testnet a stand-in quote it signs itself),
 //! reads health again (request 3), and answers `rescue` with everything the vault's
 //! `rescue` checks. Anything that fails or doesn't add up is `unknown`, which never rescues.
+//!
+//! For the v3 vault (docs/v3-intents.md §4) the input may also carry `deposit_type`
+//! (`INTENTS` quotes a deposit and refund inside NEAR Intents) and `max_usd`/`min_usd`
+//! (a reserve in another asset, such as wNEAR, sized in dollars and priced by its dry
+//! quote). Without them a run is exactly v2-beta's.
 
 #[cfg(target_os = "wasi")]
 pub mod http;
@@ -17,9 +22,10 @@ pub mod signed;
 pub mod sizing;
 pub mod stand_in;
 
+use ed25519_dalek::VerifyingKey;
 use health::Snapshot;
 use number::to_number;
-use oneclick::{get_quote, Ask, Quoter};
+use oneclick::{get_quote, get_quote_as, Ask, DepositType, Quoter};
 use read::{read_account, read_health, Info, Unknown};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -40,6 +46,8 @@ pub const FEE_QUOTE_ASSET: &str = "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398
 /// `soham-lifeline.testnet` gave HTTP 400), and testnet users don't. A dry quote has no
 /// deposit address, so nothing can ever be paid or refunded through it.
 pub const FEE_QUOTE_TESTNET_REFUND_TO: &str = "wrap.near";
+/// wNEAR on NEAR mainnet: the price of testnet's `wrap.testnet`.
+pub const WRAP_NEAR: &str = "nep141:wrap.near";
 
 /// Both endpoints the program calls.
 pub trait Net: Info + Quoter {}
@@ -79,6 +87,19 @@ struct Input {
     origin_asset: String,
     token: String,
     refund_to: String,
+    /// The rescue quote's `depositType` and `refundType` (absent: ORIGIN_CHAIN).
+    deposit_type: DepositType,
+    /// Present when the origin asset isn't the USD asset (docs/v3-intents.md §4).
+    usd: Option<UsdLimits>,
+}
+
+/// The dollar limits for a reserve in another asset. `max_amount` is then that asset's
+/// reserve in its own base units, and these, in 6-decimal USDC, bound the rescue.
+struct UsdLimits {
+    /// min(per-rescue cap, what's left today).
+    max: String,
+    /// The smallest rescue.
+    min: u128,
 }
 
 fn digits(s: &str) -> Option<u128> {
@@ -103,7 +124,35 @@ fn parse_input(input: &Map<String, Value>) -> Result<Input, &'static str> {
     if refund_to != user {
         return Err("a failed swap must refund the user's own account");
     }
-    Ok(Input { user, hl_address, info_url, trigger, target, max_amount, min_amount, origin_asset, token, refund_to })
+    let deposit_type = match input.get("deposit_type") {
+        None => DepositType::OriginChain,
+        Some(v) => v.as_str().and_then(DepositType::parse).ok_or("the input's deposit_type isn't INTENTS or ORIGIN_CHAIN")?,
+    };
+    let usd = match (input.get("max_usd"), input.get("min_usd")) {
+        (None, None) => None,
+        (Some(_), None) => return Err("the input has max_usd without min_usd"),
+        (None, Some(_)) => return Err("the input has min_usd without max_usd"),
+        (Some(max), Some(min)) => {
+            let max = max.as_str().filter(|m| digits(m).is_some()).ok_or("the input's max_usd isn't a digit string")?;
+            let min = min.as_str().and_then(digits).ok_or("the input's min_usd isn't a digit string")?;
+            Some(UsdLimits { max: max.to_owned(), min })
+        }
+    };
+    Ok(Input { user, hl_address, info_url, trigger, target, max_amount, min_amount, origin_asset, token, refund_to, deposit_type, usd })
+}
+
+/// The mainnet asset whose 1Click price stands for `origin_asset`. 1Click lists only
+/// mainnet tokens, so in testnet mode the testnet tokens a v3 vault holds are priced by
+/// their mainnet twins; in mainnet mode an asset is its own.
+pub fn price_twin(origin_asset: &str, testnet: bool) -> Option<&str> {
+    if !testnet {
+        return Some(origin_asset);
+    }
+    match origin_asset {
+        "nep141:usdc.lifeline-team.testnet" => Some(FEE_QUOTE_ASSET),
+        "nep141:wrap.testnet" => Some(WRAP_NEAR),
+        _ => None,
+    }
 }
 
 /// The answer's numbers, from the reading its decision rests on.
@@ -142,25 +191,77 @@ fn ask<'a>(input: &'a Input, amount: &'a str, dry: bool, now_ms: u64) -> Ask<'a>
 
 /// The rescue's size for this reading and fee, inside the vault's limits.
 fn sized(input: &Input, s: &Snapshot, withdraw_fee_usd: f64) -> Result<u128, &'static str> {
+    // max_amount is already min(per-rescue cap, what's left today, reserve).
+    sized_within(input, s, withdraw_fee_usd, &input.max_amount, input.min_amount)
+}
+
+/// The rescue's size in USDC base units, at most `max` and at least `min`.
+fn sized_within(input: &Input, s: &Snapshot, withdraw_fee_usd: f64, max: &str, min: u128) -> Result<u128, &'static str> {
     let size = size_rescue(&SizingInput {
         account_value: s.account_value,
         maintenance_margin_used: s.maintenance_margin_used,
-        // max_amount is already min(per-rescue cap, what's left today, reserve).
-        policy: SizingPolicy { target: input.target, max_per_rescue: &input.max_amount, max_per_day: &input.max_amount },
+        policy: SizingPolicy { target: input.target, max_per_rescue: max, max_per_day: max },
         withdraw_fee_usd,
-        reserve: &input.max_amount,
+        reserve: max,
         spent_today: 0,
     })
     .ok_or("the rescue size can't be computed")?;
-    let max = digits(&input.max_amount).unwrap_or(0);
-    if size.amount < input.min_amount || size.amount > max {
+    if size.amount < min || size.amount > digits(max).unwrap_or(0) {
         return Err("the vault's limits leave less than the smallest rescue");
     }
     Ok(size.amount)
 }
 
-/// The program's answer to one run (docs/v2-design.md §3.5).
+/// A rescue in an asset that isn't USDC (docs/v3-intents.md §4): sized in dollars within
+/// `usd`, priced by one dry 1Click quote (`dry`: the whole reserve, `max_amount`, of the
+/// asset's mainnet twin), and turned into that asset's base units: ceil(usd × 100 /
+/// price), at most the reserve. Returns the amount to send and what it is worth at that
+/// price, for the stand-in quote.
+fn priced_rescue(net: &mut dyn Net, input: &Input, usd: &UsdLimits, s: &Snapshot, dry: &Ask, one_click: &VerifyingKey) -> Result<(u128, stand_in::Priced), String> {
+    // A first size without the fee, so limits too small fail before any quote.
+    sized_within(input, s, 0.0, &usd.max, usd.min)?;
+    let reserve = digits(&input.max_amount).filter(|r| *r > 0).ok_or("the reserve is empty")?;
+    let probe = get_quote(net, dry, one_click).map_err(|why| format!("the dry quote was refused: {why}"))?;
+    let fee = digits(&probe.withdraw_fee).ok_or("the dry quote's fee can't be read")?;
+    let out = digits(&probe.amount_out).ok_or("the dry quote's price can't be read")?;
+    // 8-decimal Hyperliquid USDC per base unit of the asset, before 1Click's flat fee.
+    let price = out.saturating_add(fee) as f64 / reserve as f64;
+    if !(price.is_finite() && price > 0.0) {
+        return Err("the dry quote's price can't be read".into());
+    }
+    let dollars = sized_within(input, s, fee as f64 / HYPERLIQUID_UNITS, &usd.max, usd.min)?;
+    // The tiny margin keeps float error in `worth` from flooring the value one unit under
+    // `dollars` (and so under `min_usd`, when the size sits on that floor).
+    let wanted = (dollars as f64 * 100.0 / price * (1.0 + 1e-12)).ceil();
+    if !(wanted.is_finite() && wanted >= 1.0) {
+        return Err("the rescue is less than one base unit of this asset".into());
+    }
+    let mut amount = (wanted as u128).min(reserve);
+    let worth = |amount: u128| (amount as f64 * price).floor() as u128;
+    // Rounding up to whole base units must not push the value over the dollar cap.
+    if worth(amount) / 100 > digits(&usd.max).unwrap_or(0) {
+        amount -= 1;
+    }
+    if amount == 0 || worth(amount) / 100 < usd.min {
+        return Err("the reserve is worth less than the smallest rescue".into());
+    }
+    let (Ok(worth), Ok(fee)) = (i128::try_from(worth(amount)), i128::try_from(fee)) else { return Err("the dry quote's price can't be read".into()) };
+    if worth <= fee {
+        return Err("the rescue is worth less than 1Click's fee".into());
+    }
+    Ok((amount, stand_in::Priced { amount_out: worth - fee, withdraw_fee: fee }))
+}
+
+/// The program's answer to one run (docs/v2-design.md §3.5). Every 1Click quote is
+/// checked against 1Click's own key.
 pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
+    let one_click = signed::public_key(signed::ONE_CLICK_QUOTE_SIGNER).expect("1Click's key is valid");
+    run(stdin, net, env, &one_click)
+}
+
+/// `answer`, with the key 1Click's quotes are checked against as an argument, so unit
+/// tests can feed quotes signed with a throwaway key (1Click's own can't sign new ones).
+fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> Value {
     let mut base = Map::new();
     base.insert("v".into(), json!(ANSWER_VERSION));
     let raw = match serde_json::from_str::<Value>(stdin) {
@@ -183,6 +284,14 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
     if env.stand_in_key.is_none() && input.info_url != format!("{}/info", read::HL_MAINNET) {
         return finish(base, "unknown", "a live 1Click quote pays Hyperliquid mainnet, not the API this vault names");
     }
+    // An asset priced in dollars needs a mainnet price, known before any request.
+    let twin = match &input.usd {
+        None => None,
+        Some(_) => match price_twin(&input.origin_asset, env.stand_in_key.is_some()) {
+            Some(twin) => Some(twin.to_owned()),
+            None => return finish(base, "unknown", "no mainnet price for this testnet asset"),
+        },
+    };
 
     // Requests 1 and 2.
     let first = match read_account(net, &input.info_url, &input.hl_address) {
@@ -197,22 +306,35 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
 
     // Request 4: a dry quote for 1Click's fee, on a first size without it. It prices
     // mainnet USDC, and in testnet mode refunds a mainnet account (see the constants).
-    let one_click = signed::public_key(signed::ONE_CLICK_QUOTE_SIGNER).expect("1Click's key is valid");
-    let draft = match sized(&input, &first, 0.0) {
-        Ok(amount) => amount,
-        Err(why) => return finish(out, "unknown", why),
-    };
-    let draft_text = draft.to_string();
+    // Dry quotes stay ORIGIN_CHAIN whatever the rescue's deposit type: the price and the
+    // fee are the same (docs/v3-intents.md §2), and nothing is paid through them.
     let fee_refund_to = if env.stand_in_key.is_some() { FEE_QUOTE_TESTNET_REFUND_TO } else { input.refund_to.as_str() };
-    let fee_ask = Ask { amount: &draft_text, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: FEE_QUOTE_ASSET, dry: true, now_ms: env.now_ms };
-    let probe = match get_quote(net, &fee_ask, &one_click) {
-        Ok(q) => q,
-        Err(why) => return finish(out, "unknown", &format!("the dry quote was refused: {why}")),
-    };
-    let Some(fee) = to_number(&json!(probe.withdraw_fee)) else { return finish(out, "unknown", "the dry quote's fee can't be read") };
-    let amount = match sized(&input, &first, fee / HYPERLIQUID_UNITS) {
-        Ok(amount) => amount,
-        Err(why) => return finish(out, "unknown", why),
+    let (amount, priced) = match (&input.usd, &twin) {
+        // Another asset: one dry quote for its whole reserve gives its price and the fee.
+        (Some(usd), Some(twin)) => {
+            let dry = Ask { amount: &input.max_amount, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: twin, dry: true, now_ms: env.now_ms };
+            match priced_rescue(net, &input, usd, &first, &dry, one_click) {
+                Ok((amount, priced)) => (amount, Some(priced)),
+                Err(why) => return finish(out, "unknown", &why),
+            }
+        }
+        _ => {
+            let draft = match sized(&input, &first, 0.0) {
+                Ok(amount) => amount,
+                Err(why) => return finish(out, "unknown", why),
+            };
+            let draft_text = draft.to_string();
+            let fee_ask = Ask { amount: &draft_text, recipient: &input.hl_address, refund_to: fee_refund_to, origin_asset: FEE_QUOTE_ASSET, dry: true, now_ms: env.now_ms };
+            let probe = match get_quote(net, &fee_ask, one_click) {
+                Ok(q) => q,
+                Err(why) => return finish(out, "unknown", &format!("the dry quote was refused: {why}")),
+            };
+            let Some(fee) = to_number(&json!(probe.withdraw_fee)) else { return finish(out, "unknown", "the dry quote's fee can't be read") };
+            match sized(&input, &first, fee / HYPERLIQUID_UNITS) {
+                Ok(amount) => (amount, None),
+                Err(why) => return finish(out, "unknown", why),
+            }
+        }
     };
     let amount_text = amount.to_string();
 
@@ -221,12 +343,12 @@ pub fn answer(stdin: &str, net: &mut dyn Net, env: &Env) -> Value {
         Some(key) => {
             let deposit = stand_in_deposit_address(&input.user, first.time_ms as u64, amount);
             let q = stand_in::StandIn { user: &input.user, token: &input.token, amount: &amount_text, recipient: &input.hl_address, deposit_address: &deposit, now_ms: env.now_ms, refund_to: Some(&input.refund_to), timestamp_ms: None };
-            match stand_in::sign_quote(&q, key) {
+            match stand_in::sign_quote_priced(&q, input.deposit_type, priced, key) {
                 Ok((text, signature)) => (deposit.clone(), format!("stand-in-{}", &deposit[..16]), text, signature),
                 Err(why) => return finish(out, "unknown", &format!("the stand-in quote can't be signed: {why}")),
             }
         }
-        None => match get_quote(net, &ask(&input, &amount_text, false, env.now_ms), &one_click) {
+        None => match get_quote_as(net, &ask(&input, &amount_text, false, env.now_ms), one_click, input.deposit_type) {
             Ok(q) => match (q.deposit_address, q.signed) {
                 (Some(deposit), Some(signed)) => (deposit, q.quote_id, signed.text, signed.signature),
                 _ => return finish(out, "unknown", "the live quote has no deposit address"),
@@ -281,6 +403,9 @@ impl Quoter for NoNetwork {
         Err("no network outside the wasm32-wasip2 build".into())
     }
 }
+
+#[cfg(test)]
+mod tests_v3;
 
 #[cfg(test)]
 mod tests {

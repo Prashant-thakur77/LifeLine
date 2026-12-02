@@ -4,6 +4,7 @@
 //! OutLayer secret. tests/stand_in.rs holds this port to the TypeScript's exact bytes and
 //! signatures (fixtures/stand-in-quote.json, generated from the TypeScript itself).
 
+pub use crate::oneclick::DepositType;
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 
@@ -53,25 +54,50 @@ fn text(s: &str) -> String {
 /// insertion order, so this isn't sorted). Priced as 1Click prices it: the 8-decimal
 /// value, less the flat fee and 1 bp, with a 1% slippage floor.
 pub fn payload(q: &StandIn) -> Result<String, String> {
+    payload_priced(q, DepositType::OriginChain, None)
+}
+
+/// A stand-in quote's price, for an origin asset that isn't USDC (docs/v3-intents.md §4):
+/// what `amountIn` is worth at 1Click's dry-quote price, in 8-decimal Hyperliquid USDC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Priced {
+    /// `floor(amountIn × price) − withdraw_fee`.
+    pub amount_out: i128,
+    /// The dry quote's `withdrawFee`.
+    pub withdraw_fee: i128,
+}
+
+/// `payload`, with `depositType` and `refundType` both `deposit_type`, and with `priced`
+/// its amounts instead of USDC's: `amountOut` as given, the dry quote's fee, and a floor
+/// 1% under `amountOut`. With `OriginChain` and no price it is exactly `payload`.
+pub fn payload_priced(q: &StandIn, deposit_type: DepositType, priced: Option<Priced>) -> Result<String, String> {
     if q.amount.is_empty() || !q.amount.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!("the amount isn't a whole number of base units: {:?}", q.amount));
     }
     let amount: i128 = q.amount.parse().map_err(|_| "the amount is too large".to_owned())?;
-    let out = amount * 100 - WITHDRAW_FEE - amount / 100;
+    let (out, min, fee) = match priced {
+        None => {
+            let out = amount * 100 - WITHDRAW_FEE - amount / 100;
+            (out, out - amount, WITHDRAW_FEE)
+        }
+        Some(p) if p.amount_out > 0 && p.withdraw_fee >= 0 => (p.amount_out, p.amount_out - p.amount_out / 100, p.withdraw_fee),
+        Some(_) => return Err("the priced amount out isn't positive".into()),
+    };
     let timestamp = q.timestamp_ms.unwrap_or(q.now_ms.saturating_sub(2_000));
     Ok(format!(
         concat!(
             "{{\"amount\":{amount},\"amountIn\":{amount},\"amountOut\":{out},\"minAmountOut\":{min},",
-            "\"withdrawFee\":{fee},\"depositAddress\":{deposit},\"depositType\":\"ORIGIN_CHAIN\",",
+            "\"withdrawFee\":{fee},\"depositAddress\":{deposit},\"depositType\":{deposit_type},",
             "\"destinationAsset\":{destination},\"dry\":false,\"originAsset\":{origin},",
             "\"recipient\":{recipient},\"recipientType\":\"DESTINATION_CHAIN\",\"refundTo\":{refund},",
-            "\"refundType\":\"ORIGIN_CHAIN\",\"slippageTolerance\":{slippage},\"swapType\":\"EXACT_INPUT\",",
+            "\"refundType\":{deposit_type},\"slippageTolerance\":{slippage},\"swapType\":\"EXACT_INPUT\",",
             "\"timestamp\":{timestamp}}}"
         ),
         amount = text(q.amount),
         out = text(&out.to_string()),
-        min = text(&(out - amount).to_string()),
-        fee = text(&WITHDRAW_FEE.to_string()),
+        min = text(&min.to_string()),
+        fee = text(&fee.to_string()),
+        deposit_type = text(deposit_type.as_str()),
         deposit = text(q.deposit_address),
         destination = text(DESTINATION_ASSET),
         origin = text(&format!("nep141:{}", q.token)),
@@ -98,7 +124,12 @@ pub fn sign(payload: &str, key: &str) -> Result<String, String> {
 
 /// `signTestnetQuote`: the quote text and its signature.
 pub fn sign_quote(q: &StandIn, key: &str) -> Result<(String, String), String> {
-    let text = payload(q)?;
+    sign_quote_priced(q, DepositType::OriginChain, None, key)
+}
+
+/// `sign_quote` over `payload_priced`.
+pub fn sign_quote_priced(q: &StandIn, deposit_type: DepositType, priced: Option<Priced>, key: &str) -> Result<(String, String), String> {
+    let text = payload_priced(q, deposit_type, priced)?;
     let signature = sign(&text, key)?;
     Ok((text, signature))
 }

@@ -36,18 +36,53 @@ pub struct Ask<'a> {
     pub now_ms: u64,
 }
 
+/// Where the deposit comes from and where a failed swap refunds: both on the origin
+/// chain (a NEP-141 transfer, v1 and v2-beta), or both inside NEAR Intents (v3,
+/// docs/v3-intents.md §2). A quote's `depositType` and `refundType` are always the same.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DepositType {
+    #[default]
+    OriginChain,
+    Intents,
+}
+
+impl DepositType {
+    /// The value 1Click's `depositType` and `refundType` take.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DepositType::OriginChain => "ORIGIN_CHAIN",
+            DepositType::Intents => "INTENTS",
+        }
+    }
+
+    /// The input's `deposit_type`: exactly one of the two names.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "ORIGIN_CHAIN" => Some(DepositType::OriginChain),
+            "INTENTS" => Some(DepositType::Intents),
+            _ => None,
+        }
+    }
+}
+
 /// The request body, field for field as packages/intents sends it.
 pub fn request(ask: &Ask) -> Value {
+    request_as(ask, DepositType::OriginChain)
+}
+
+/// `request` with `depositType` and `refundType` both `deposit_type`. `refundTo` is the
+/// ask's either way: with INTENTS a failed swap refunds that account's intents balance.
+pub fn request_as(ask: &Ask, deposit_type: DepositType) -> Value {
     json!({
         "dry": ask.dry,
         "swapType": "EXACT_INPUT",
         "slippageTolerance": SLIPPAGE_BPS,
         "originAsset": ask.origin_asset,
-        "depositType": "ORIGIN_CHAIN",
+        "depositType": deposit_type.as_str(),
         "destinationAsset": DESTINATION_ASSET,
         "amount": ask.amount,
         "refundTo": ask.refund_to,
-        "refundType": "ORIGIN_CHAIN",
+        "refundType": deposit_type.as_str(),
         "recipient": ask.recipient,
         "recipientType": "DESTINATION_CHAIN",
         "deadline": crate::stand_in::iso_time(ask.now_ms + DEADLINE_MS),
@@ -123,7 +158,12 @@ pub fn check(raw: &Value, sent: &Value, signer: &VerifyingKey) -> Result<Quote, 
 
 /// Asks 1Click and checks the answer against `signer`, 1Click's key.
 pub fn get_quote(quoter: &mut dyn Quoter, ask: &Ask, signer: &VerifyingKey) -> Result<Quote, String> {
-    let sent = request(ask);
+    get_quote_as(quoter, ask, signer, DepositType::OriginChain)
+}
+
+/// `get_quote` with `depositType` and `refundType` both `deposit_type`.
+pub fn get_quote_as(quoter: &mut dyn Quoter, ask: &Ask, signer: &VerifyingKey, deposit_type: DepositType) -> Result<Quote, String> {
+    let sent = request_as(ask, deposit_type);
     let raw = quoter.quote(&sent)?;
     check(&raw, &sent, signer)
 }
