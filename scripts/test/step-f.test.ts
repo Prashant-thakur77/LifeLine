@@ -132,8 +132,10 @@ describe("the cost plan", () => {
     for (const s of steps) expect(s.held).toBe(s.spent);
   });
 
-  it("keeps what OutLayer gets from a minimum poke above its estimate for a run: 0.027 of the 0.03", () => {
-    expect(POKE_MIN_DEPOSIT - POKE_HELD).toBe(27n * 10n ** 21n);
+  it("asks a poke for the vault's 0.05 NEAR floor, so OutLayer gets 0.047 of it: about twice its estimate for a run", () => {
+    expect(POKE_MIN_DEPOSIT).toBe(50n * 10n ** 21n);
+    expect(SETUP.poke_min_deposit).toBe("50000000000000000000000");
+    expect(POKE_MIN_DEPOSIT - POKE_HELD).toBe(47n * 10n ** 21n);
   });
 
   it("rounds NEAR up to the micro-NEAR, so a budget never falls short", () => {

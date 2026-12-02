@@ -39,8 +39,11 @@ export const DRY_QUOTE_HL = "0x1311b80F726cfA860b948037b455882713908De0";
 
 const NEAR = 10n ** 24n;
 const TGAS = 10n ** 12n;
-/** What a poker attaches at least, as on testnet. Fixed forever once the vault is keyless. */
-export const POKE_MIN_DEPOSIT = 30_000_000_000_000_000_000_000n;
+/**
+ * What a poker attaches at least: 0.05 NEAR, the floor the vault's own setup check holds every v3 vault
+ * to (contracts/vault-intents/src/program.rs, MIN_POKE_DEPOSIT). Fixed forever once the vault is keyless.
+ */
+export const POKE_MIN_DEPOSIT = 50_000_000_000_000_000_000_000n;
 /** What the vault keeps of each poke for its records (contracts/vault-intents/src/poke.rs, POKE_HELD); OutLayer gets the rest. */
 export const POKE_HELD = 3_000_000_000_000_000_000_000n;
 /** A new account with one full-access key stores 182 bytes (lifeline-hq.near, 3 December 2026). */

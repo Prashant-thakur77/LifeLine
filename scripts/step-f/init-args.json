@@ -22,6 +22,6 @@
     },
     "hl_api": "https://api.hyperliquid.xyz",
     "secrets_ref": null,
-    "poke_min_deposit": "30000000000000000000000"
+    "poke_min_deposit": "50000000000000000000000"
   }
 }
