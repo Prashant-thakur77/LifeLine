@@ -31,8 +31,12 @@ export const INTENTS_CODE_HASH = "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk";
  */
 export const FIRST_VAULT = "lifeline-v3.testnet";
 export const VAULT = "lifeline-v3b.testnet";
-/** The reproducible build of b42a118 (contracts/vault-intents), on both vault accounts. */
-export const VAULT_CODE_HASH = "43MLKqEcuExoY9a74soUrsxCGXtyRKpaa9TtTvaMY1tT";
+/**
+ * VAULT runs the reproducible build of cc04483 (contracts/vault-intents after the review fixes),
+ * redeployed over the build of b42a118 (tag v3-testnet-b42a118, code hash 43MLKqEc…Y1tT), which
+ * FIRST_VAULT still runs.
+ */
+export const VAULT_CODE_HASH = "ec1kkZPfGhysknrBUWwxfhSNRwW5vwcyqKCbhy6hqAb";
 export const OUTLAYER = "outlayer.testnet";
 export const USER = "alice.lifeline-team.testnet";
 export const POKER = "lifeline-runner.testnet";
