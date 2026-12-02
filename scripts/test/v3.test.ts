@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FUNDER, PREVIOUS_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POKER, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, USER, VAULT, VAULT_CODE_HASH, WNEAR_ASSET, freshPokerName, keylessProblems, pokerRole } from "../src/v3";
+import { FUNDER, PREVIOUS_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POKER, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, USER, VAULT, VAULT_CODE_HASH, WNEAR_ASSET, freshPokerName, intentsKeylessProblems, keylessProblems, pokerRole } from "../src/v3";
 
 describe("v3 on testnet", () => {
   it("points the vault at the intents copy, holding test USDC first and testnet wNEAR", () => {
@@ -65,5 +65,21 @@ describe("v3d keyless", () => {
     expect(pokerRole(INTENTS, POLICY)).toBe("it is the verifier");
     expect(pokerRole(SETUP.secrets_ref.account_id, POLICY)).toBe("it owns the program's secrets");
     expect(pokerRole(FUNDER, POLICY)).toBeNull();
+  });
+});
+
+describe("the verifier copy keyless", () => {
+  const key = (public_key: string, permission: unknown = "FullAccess") => ({ public_key, access_key: { permission } });
+  const ok = { codeHash: INTENTS_CODE_HASH, keys: [key("ed25519:local")], localKey: "ed25519:local" };
+
+  it("deletes its one key only while it still runs mainnet intents.near's code", () => {
+    expect(intentsKeylessProblems(ok)).toEqual([]);
+    expect(intentsKeylessProblems({ ...ok, codeHash: "other" })).toEqual([`code hash other, not mainnet intents.near's ${INTENTS_CODE_HASH}`]);
+  });
+
+  it("refuses keys it can't account for", () => {
+    expect(intentsKeylessProblems({ ...ok, keys: [] })).toEqual(["the verifier copy has 0 keys, not exactly 1"]);
+    expect(intentsKeylessProblems({ ...ok, keys: [key("ed25519:local", { FunctionCall: {} })] })).toEqual(["its one key isn't a full-access key"]);
+    expect(intentsKeylessProblems({ ...ok, keys: [key("ed25519:other")] })).toEqual(["its one key isn't the key in ~/.near-credentials/testnet"]);
   });
 });

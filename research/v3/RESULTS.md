@@ -121,13 +121,23 @@ On 2 December 2026 `lifeline-v3d.testnet` lost its last key, and a minute later 
 | | |
 | --- | --- |
 | Read back first | code hash `AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv` (the reproducible build of `f3313fc`) and `get_program` equal to the program this script pins: SHA-256 `f29f9c8a…6cb`, OutLayer `outlayer.testnet`, secret row `stand-in-v3d`, Hyperliquid testnet API. One key, full access, the one in `~/.near-credentials` |
-| Keyless | `DeleteKey` signed by the vault itself, [`7sXSn9pB…`](https://testnet.nearblocks.io/txns/7sXSn9pBZ14pCe9qcQVjfj4jp5KBtfyNf6KyktXeDwn2), block 280337092, 18:38:43 UTC. `view_access_key_list` is empty afterwards: nobody can deploy new code to the vault or sign as it, so its reserves move only through its own methods. On testnet the reserves sit in `lifeline-intents.testnet`, the verifier copy, which still has its one key (kept on purpose for now); whoever holds it could change the verifier. On mainnet the verifier is `intents.near` itself |
+| Keyless | `DeleteKey` signed by the vault itself, [`7sXSn9pB…`](https://testnet.nearblocks.io/txns/7sXSn9pBZ14pCe9qcQVjfj4jp5KBtfyNf6KyktXeDwn2), block 280337092, 18:38:43 UTC. `view_access_key_list` is empty afterwards: nobody can deploy new code to the vault or sign as it, so its reserves move only through its own methods. On testnet the reserves sit in `lifeline-intents.testnet`, the verifier copy. It kept its key until step I10 (below), so until then its holder could have changed the verifier. On mainnet the verifier is `intents.near` itself |
 | The poker | `v3d-poker-202612021839.testnet`, made through the `testnet` registrar with 0.1 NEAR ([`APLAwdBb…`](https://testnet.nearblocks.io/txns/APLAwdBbjuQf7CNz71z9GGpnLTHuQyvcYZ1e2tFsnobc)) by `lifeline-runner.testnet`, a faucet account that only sent it NEAR. A poke holds about 0.33 NEAR of prepaid gas, so it was topped up with 0.4 NEAR by `near tokens … send-near` ([`3ekGuse1…`](https://testnet.nearblocks.io/txns/3ekGuse1bkb5R7jpYZpMLGf3LzasjzPd6aghrTyQbG5R)); `pnpm v3 new-poker` now sends 0.5 NEAR at once. No contract; not the user, the keeper, the verifier or the secrets' owner |
 | Before the poke | reserve 4 test USDC and the 0.0689 wNEAR of dust, wNEAR ordered first; health 2.152, trigger 2.5; 3 of the 10 USDC daily cap used |
 | The poke | [`G7FhuW7D…`](https://testnet.nearblocks.io/txns/G7FhuW7DECHf9Pwjj4WDr3xALYML5pTzpiyCCD7qyUqr), block 280337217, 18:39:57 UTC, final 88 s after sending. The `poke` event offered the wNEAR dust with `fallbacks: [USDC]` |
 | The answer | `rescue` in USDC, OutLayer task 426926: outlayer-verify **PROVEN**, all five layers PASS, Intel TCB `UpToDate`, input `9293b5b4…0bfa` → output `32843813…cbd2` ([bundle](v3d-keyless-attestation-bundle.json)) |
 | Paid | 3 test USDC to `b07ce234…e348` inside the verifier (`mt_balance_of` 3000000), `via: "poke"`, `caller` the fresh account. After it: reserve 1 USDC and the same dust, `get_totals` equal to the vault's balance on the verifier, 2 rescues |
 | Cost to the poker | 0.0056 NEAR, gas and OutLayer's charge together (it held 0.5, has 0.4944) |
+
+## The verifier copy made keyless too (step I10)
+
+On 2 December 2026 `lifeline-intents.testnet` lost its key, so v3d now rests on nothing anyone can change: neither the vault nor the verifier holding its reserves has a key.
+
+| | |
+| --- | --- |
+| Read back first | code hash `BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk`, still mainnet `intents.near`'s; one key, full access, the one in `~/.near-credentials` |
+| Keyless | `DeleteKey` signed by the verifier copy itself, [`GD9viTeZ…`](https://testnet.nearblocks.io/txns/GD9viTeZwu9EKoX7tqdihspFRLhcriRfsuMuSA8sZu7Q), block 280349133, 20:37:11 UTC. `view_access_key_list` is empty for both `lifeline-intents.testnet` and `lifeline-v3d.testnet` afterwards |
+| Not changed | `lifeline-v3.testnet`, `lifeline-v3b.testnet` and `lifeline-v3c.testnet` keep their keys; their reserves also sit in this verifier copy |
 
 ## Check it yourself
 

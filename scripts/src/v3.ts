@@ -9,6 +9,7 @@
  *   pnpm v3 order usdc|wnear [only]     which asset a rescue spends first (wnear: wNEAR, then USDC)
  *   pnpm v3 health                      the user's Hyperliquid testnet health, as the program reads it
  *   pnpm v3 keyless                     read back VAULT's code hash and program, then delete its one full-access key
+ *   pnpm v3 intents-keyless             read back the verifier copy's code hash (mainnet intents.near's), then delete its one key
  *   pnpm v3 new-poker                   a fresh top-level testnet account with no role, made and funded (0.5 NEAR) by FUNDER
  *   pnpm v3 poke [poker]                one poke from an account unrelated to the vault, and how it ended
  *
@@ -128,6 +129,16 @@ export function keylessProblems(seen: { codeHash: string; program: unknown; keys
   return problems;
 }
 
+/** The same checks for the verifier copy: still mainnet intents.near's exact code, and one key, ours. */
+export function intentsKeylessProblems(seen: { codeHash: string; keys: KeyView[]; localKey: string }): string[] {
+  const problems: string[] = [];
+  if (seen.codeHash !== INTENTS_CODE_HASH) problems.push(`code hash ${seen.codeHash}, not mainnet intents.near's ${INTENTS_CODE_HASH}`);
+  if (seen.keys.length !== 1) problems.push(`the verifier copy has ${seen.keys.length} keys, not exactly 1`);
+  else if (seen.keys[0]!.access_key.permission !== "FullAccess") problems.push("its one key isn't a full-access key");
+  else if (seen.keys[0]!.public_key !== seen.localKey) problems.push("its one key isn't the key in ~/.near-credentials/testnet");
+  return problems;
+}
+
 /** A fresh top-level testnet name for a stranger who pokes, from the time it is made. */
 export function freshPokerName(nowMs: number): string {
   return `v3d-poker-${new Date(nowMs).toISOString().slice(0, 16).replace(/[-:T]/g, "")}.testnet`;
@@ -238,6 +249,20 @@ const STEPS: Record<string, () => Promise<void>> = {
     const after = await accessKeys(VAULT);
     console.log(`  keys after: ${after.length}`);
     if (after.length !== 0) throw new Error(`${VAULT} still has ${after.length} keys`);
+  },
+
+  /** The verifier copy loses its key too, so the keyless vault rests on nothing anyone can change. */
+  async "intents-keyless"() {
+    const [account, keys] = await Promise.all([provider.query({ request_type: "view_account", finality: "final", account_id: INTENTS }) as unknown as Promise<{ code_hash: string }>, accessKeys(INTENTS)]);
+    const localKey = String(JSON.parse(readFileSync(join(CREDS, `${INTENTS}.json`), "utf8")).public_key);
+    console.log(`  ${INTENTS} code hash ${account.code_hash} (${account.code_hash === INTENTS_CODE_HASH ? "mainnet intents.near's" : "NOT mainnet's"})`);
+    console.log(`  keys before: ${keys.length} (${keys.map((k) => `${k.public_key} ${JSON.stringify(k.access_key.permission)}`).join(", ")})`);
+    const problems = intentsKeylessProblems({ codeHash: account.code_hash, keys, localKey });
+    if (problems.length > 0) throw new Error(`not deleting: ${problems.join("; ")}`);
+    await send(INTENTS, INTENTS, [actions.deleteKey(PublicKey.fromString(localKey))]);
+    const after = await accessKeys(INTENTS);
+    console.log(`  keys after: ${after.length}`);
+    if (after.length !== 0) throw new Error(`${INTENTS} still has ${after.length} keys`);
   },
 
   /** A fresh account through the testnet registrar; its key is saved to ~/.near-credentials/testnet and never printed. */
