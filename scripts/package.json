@@ -14,7 +14,8 @@
     "v2-alpha": "tsx src/v2-alpha.ts",
     "v2-beta": "tsx src/v2-beta.ts",
     "v3": "tsx src/v3.ts",
-    "settlement": "tsx src/intents-settlement.ts"
+    "settlement": "tsx src/intents-settlement.ts",
+    "step-f": "tsx src/step-f.ts"
   },
   "dependencies": {
     "@lifeline/hyperliquid": "workspace:*",
