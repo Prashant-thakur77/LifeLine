@@ -20,7 +20,8 @@
     "waitlist:stats": "pnpm --filter @lifeline/waitlist stats",
     "latency": "pnpm --filter @lifeline/scripts latency",
     "v2-alpha": "pnpm --filter @lifeline/scripts v2-alpha",
-    "v2-beta": "pnpm --filter @lifeline/scripts v2-beta"
+    "v2-beta": "pnpm --filter @lifeline/scripts v2-beta",
+    "v3": "pnpm --filter @lifeline/scripts v3"
   },
   "devDependencies": {
     "@types/node": "catalog:",

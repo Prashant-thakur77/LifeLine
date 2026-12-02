@@ -1,0 +1,216 @@
+/**
+ * Lifeline v3 on NEAR testnet: reserves held in NEAR Intents (docs/v3-intents.md, step I5).
+ * There is no testnet intents.near, so INTENTS is a copy of it: mainnet's exact bytes (code hash
+ * BtA1BEFN…othk), initialised with no fee and no roles. Testnet only.
+ *
+ *   pnpm v3 check                       read back the verifier copy, the vault, the user's reserve and its intents balances
+ *   pnpm v3 register | fund | into-intents | policy | deposit | wallet-deposit    the user's set-up, one transaction each
+ *   pnpm v3 move                        out of FIRST_VAULT (USDC back to the user's intents account, wNEAR to their NEAR account), into VAULT (USDC by mt_transfer_call, wNEAR from the wallet)
+ *   pnpm v3 order usdc|wnear            which asset a rescue spends first
+ *   pnpm v3 health                      the user's Hyperliquid testnet health, as the program reads it
+ *   pnpm v3 poke [poker]                one poke from an account unrelated to the vault, and how it ended
+ *
+ * Keys come from ~/.near-credentials/testnet and are never printed.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Account, actions, JsonRpcProvider, teraToGas, type KeyPairString } from "near-api-js";
+import { assertTestnet } from "./v2-alpha";
+import { HL_ADDRESS, HL_TESTNET_API, crossHealth, pokeOutcome, vaultEvents } from "./v2-beta";
+
+export const RPC = "https://test.rpc.fastnear.com";
+/** Mainnet intents.near's code, deployed and initialised in one transaction, roles {}, fee 0. */
+export const INTENTS = "lifeline-intents.testnet";
+export const INTENTS_CODE_HASH = "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk";
+/**
+ * The v3 vault. FIRST_VAULT ran I4's first build: its USDC poke paid a rescue inside the verifier,
+ * and its wNEAR poke showed 1Click refuses an ORIGIN_CHAIN wNEAR pricing quote that refunds
+ * wrap.near. The fixed build is pinned by VAULT, the same vault code on a new account (a vault's
+ * program is fixed at init).
+ */
+export const FIRST_VAULT = "lifeline-v3.testnet";
+export const VAULT = "lifeline-v3b.testnet";
+/**
+ * VAULT runs the reproducible build of cc04483 (contracts/vault-intents after the review fixes),
+ * redeployed over the build of b42a118 (tag v3-testnet-b42a118, code hash 43MLKqEc…Y1tT), which
+ * FIRST_VAULT still runs.
+ */
+export const VAULT_CODE_HASH = "ec1kkZPfGhysknrBUWwxfhSNRwW5vwcyqKCbhy6hqAb";
+export const OUTLAYER = "outlayer.testnet";
+export const USER = "alice.lifeline-team.testnet";
+export const POKER = "lifeline-runner.testnet";
+export const USDC = "usdc.lifeline-team.testnet";
+export const WNEAR = "wrap.testnet";
+export const USDC_ASSET = `nep141:${USDC}`;
+export const WNEAR_ASSET = `nep141:${WNEAR}`;
+export const QUOTE_SIGNER = "ed25519:82DdwitgHq5bvhASvXLPn2Anwc2YtJthFYXv616pej8U";
+
+/** I4's program (#86), built reproducibly from 85ce72e: 564,105 bytes. FIRST_VAULT pins 6bb08be's 97350f6b…942e. */
+export const PROGRAM_SHA256 = "e5725876caa425301e8a770b14f2731d2827af4eb2d9b061b4ba3e4535f634d2";
+export const PROGRAM_URL = `https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/${PROGRAM_SHA256}.wasm`;
+const NEAR = 10n ** 24n;
+export const POKE_MIN_DEPOSIT = 30_000_000_000_000_000_000_000n;
+const STORAGE = 1_250_000_000_000_000_000_000n;
+
+export const SETUP = {
+  outlayer: OUTLAYER,
+  program: { sha256: PROGRAM_SHA256, build_target: "wasm32-wasip2", urls: [PROGRAM_URL] },
+  limits: { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
+  hl_api: HL_TESTNET_API,
+  /** I5's secret row: the stand-in key, readable only by this build, only for runs this vault requests. */
+  secrets_ref: { account_id: "lifeline-team.testnet", profile: "stand-in-v3b" },
+  poke_min_deposit: POKE_MIN_DEPOSIT.toString(),
+};
+export const INIT_ARGS = { intents: INTENTS, assets: [USDC_ASSET, WNEAR_ASSET], quote_signer: QUOTE_SIGNER, setup: SETUP };
+
+/** 13 test USDC: 10 through the user's intents account, 3 straight from the wallet. 2 NEAR wrapped. */
+export const USDC_MINT = "13000000";
+export const USDC_VIA_INTENTS = "10000000";
+export const USDC_FROM_WALLET = "3000000";
+export const WNEAR_AMOUNT = (2n * NEAR).toString();
+
+/**
+ * The same public Hyperliquid testnet trader as v2-beta's E3, with the trigger set above its health
+ * on purpose. Caps in USD: 3 a rescue, 10 a day. Both assets may be spent, USDC first.
+ */
+export const POLICY = {
+  hl_address: HL_ADDRESS,
+  keeper: "keeper.lifeline-team.testnet",
+  warn: 3.0,
+  trigger: 2.5,
+  target: 3.0,
+  max_per_rescue: "3000000",
+  max_per_day: "10000000",
+  cooldown_sec: 30,
+  allow_poke: true,
+  rescue_assets: [USDC_ASSET, WNEAR_ASSET],
+};
+
+const CREDS = join(homedir(), ".near-credentials", "testnet");
+const credentialsKey = (account: string) => JSON.parse(readFileSync(join(CREDS, `${account}.json`), "utf8")).private_key as KeyPairString;
+const provider = new JsonRpcProvider({ url: RPC });
+const view = (contractId: string, method: string, args: Record<string, unknown> = {}) => provider.callFunction({ contractId, method, args }) as Promise<unknown>;
+
+async function send(signer: string, receiverId: string, list: ReturnType<typeof actions.transfer>[]) {
+  const account = new Account(signer, provider, credentialsKey(signer));
+  const result = await account.signAndSendTransaction({ receiverId, actions: list, waitUntil: "FINAL", throwOnFailure: false });
+  const failed = result.receipts_outcome.some((o) => typeof o.outcome.status === "object" && "Failure" in o.outcome.status);
+  console.log(`  tx https://testnet.nearblocks.io/txns/${result.transaction.hash}: ${failed ? "FAILED" : "ok"}`);
+  for (const o of result.receipts_outcome) for (const log of o.outcome.logs) console.log(`  log [${o.outcome.executor_id}] ${log.slice(0, 400)}`);
+  if (failed) throw new Error("a receipt failed");
+  return result;
+}
+
+const call = (method: string, args: Record<string, unknown>, tgas: number, deposit: bigint) => actions.functionCall(method, args, teraToGas(tgas), deposit);
+
+const STEPS: Record<string, () => Promise<void>> = {
+  /** The verifier copy and the vault on both tokens, and the user on wNEAR. */
+  async register() {
+    await send(USER, USDC, [call("storage_deposit", { account_id: INTENTS, registration_only: true }, 10, STORAGE), call("storage_deposit", { account_id: VAULT, registration_only: true }, 10, STORAGE)]);
+    await send(USER, WNEAR, [
+      call("storage_deposit", { account_id: INTENTS, registration_only: true }, 10, STORAGE),
+      call("storage_deposit", { account_id: VAULT, registration_only: true }, 10, STORAGE),
+      call("storage_deposit", { account_id: USER, registration_only: true }, 10, STORAGE),
+    ]);
+  },
+
+  /** Test USDC (the stand-in's mint is open) and wNEAR (wrapped from the user's own NEAR). */
+  async fund() {
+    await send(USER, USDC, [call("mint", { account_id: USER, amount: USDC_MINT }, 30, 0n)]);
+    await send(USER, WNEAR, [call("near_deposit", {}, 10, BigInt(WNEAR_AMOUNT))]);
+  },
+
+  /** Into the user's own account on the verifier, as a wallet does: ft_transfer_call with msg "". */
+  async "into-intents"() {
+    await send(USER, USDC, [call("ft_transfer_call", { receiver_id: INTENTS, amount: USDC_VIA_INTENTS, msg: "" }, 100, 1n)]);
+    await send(USER, WNEAR, [call("ft_transfer_call", { receiver_id: INTENTS, amount: WNEAR_AMOUNT, msg: "" }, 100, 1n)]);
+  },
+
+  async policy() {
+    const registered = (await view(VAULT, "get_policy", { user: USER })) !== null;
+    await send(USER, VAULT, [call("set_policy", { policy: POLICY }, 30, registered ? 1n : NEAR / 20n)]);
+  },
+
+  /** The native deposit: mt_transfer_call from the user's intents account to the vault. */
+  async deposit() {
+    await send(USER, INTENTS, [call("mt_transfer_call", { receiver_id: VAULT, token_id: USDC_ASSET, amount: USDC_VIA_INTENTS, msg: "" }, 150, 1n)]);
+    await send(USER, INTENTS, [call("mt_transfer_call", { receiver_id: VAULT, token_id: WNEAR_ASSET, amount: WNEAR_AMOUNT, msg: "" }, 150, 1n)]);
+  },
+
+  /** The plain-wallet deposit: ft_transfer_call to the vault, which forwards into the verifier. */
+  async "wallet-deposit"() {
+    await send(USER, USDC, [call("ft_transfer_call", { receiver_id: VAULT, amount: USDC_FROM_WALLET, msg: "" }, 300, 1n)]);
+  },
+
+  async move() {
+    const reserve = (await view(FIRST_VAULT, "get_reserve", { user: USER })) as Record<string, string>;
+    await send(USER, FIRST_VAULT, [call("withdraw", { asset: USDC_ASSET, amount: reserve[USDC_ASSET] }, 100, 1n)]);
+    await send(USER, FIRST_VAULT, [call("withdraw", { asset: WNEAR_ASSET, amount: reserve[WNEAR_ASSET], to_near: true }, 150, 1n)]);
+    await send(USER, INTENTS, [call("mt_transfer_call", { receiver_id: VAULT, token_id: USDC_ASSET, amount: reserve[USDC_ASSET], msg: "" }, 150, 1n)]);
+    await send(USER, WNEAR, [call("ft_transfer_call", { receiver_id: VAULT, amount: reserve[WNEAR_ASSET], msg: "" }, 300, 1n)]);
+  },
+
+  async order() {
+    const first = process.argv[3] === "wnear" ? [WNEAR_ASSET, USDC_ASSET] : [USDC_ASSET, WNEAR_ASSET];
+    const only = process.argv[4] === "only" ? first.slice(0, 1) : first;
+    await send(USER, VAULT, [call("set_policy", { policy: { ...POLICY, rescue_assets: only } }, 30, 1n)]);
+  },
+
+  async health() {
+    const post = async (body: unknown): Promise<any> => (await fetch(`${HL_TESTNET_API}/info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const state = await post({ type: "clearinghouseState", user: HL_ADDRESS });
+    console.log(`  ${HL_ADDRESS}: health ${crossHealth(state)} (trigger ${POLICY.trigger})`);
+  },
+
+  async check() {
+    const account = (await provider.query({ request_type: "view_account", finality: "final", account_id: INTENTS })) as unknown as { code_hash: string };
+    console.log(`  ${INTENTS} code hash ${account.code_hash} (${account.code_hash === INTENTS_CODE_HASH ? "mainnet intents.near's" : "NOT mainnet's"})`);
+    const keys = (id: string) => provider.query({ request_type: "view_access_key_list", finality: "final", account_id: id }) as unknown as Promise<{ keys: unknown[] }>;
+    console.log(`  ${INTENTS} has ${(await keys(INTENTS)).keys.length} keys; ${VAULT} has ${(await keys(VAULT)).keys.length}`);
+    const vault = (await provider.query({ request_type: "view_account", finality: "final", account_id: VAULT })) as unknown as { code_hash: string };
+    console.log(`  ${VAULT} code hash ${vault.code_hash} (${vault.code_hash === VAULT_CODE_HASH ? "the expected build" : "NOT the expected build"})`);
+    const program = await view(VAULT, "get_program");
+    console.log(`  program as pinned in this script: ${JSON.stringify(program) === JSON.stringify(SETUP) ? "yes" : "NO"}`);
+    for (const [method, args] of [["get_config", {}], ["get_policy", { user: USER }], ["get_reserve", { user: USER }], ["get_totals", {}], ["get_rescue_count", { user: USER }], ["get_rescues", { user: USER }], ["get_pending_poke", { user: USER }]] as const) {
+      console.log(`  ${method}: ${JSON.stringify(await view(VAULT, method, args))}`);
+    }
+    for (const asset of [USDC_ASSET, WNEAR_ASSET]) {
+      const [vaultHolds, userHolds] = await Promise.all([view(INTENTS, "mt_balance_of", { account_id: VAULT, token_id: asset }), view(INTENTS, "mt_balance_of", { account_id: USER, token_id: asset })]);
+      console.log(`  on ${INTENTS}, ${asset}: the vault holds ${vaultHolds}, the user ${userHolds}`);
+    }
+  },
+
+  async poke() {
+    const poker = process.argv[3] ?? POKER;
+    assertTestnet(RPC, [poker]);
+    if (poker === VAULT || poker === USER) throw new Error("the poker must be unrelated to the vault and the user");
+    if (!existsSync(join(CREDS, `${poker}.json`))) throw new Error(`no key for ${poker}`);
+    const account = new Account(poker, provider, credentialsKey(poker));
+    const start = performance.now();
+    const result = await account.signAndSendTransaction({ receiverId: VAULT, actions: [call("poke", { user: USER }, 300, POKE_MIN_DEPOSIT)], waitUntil: "FINAL", throwOnFailure: false });
+    const logs = result.receipts_outcome.flatMap((o) => o.outcome.logs.map((line) => ({ executor: o.outcome.executor_id, line })));
+    console.log(`  poker ${poker}, tx https://testnet.nearblocks.io/txns/${result.transaction.hash} in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    const events = vaultEvents(logs, VAULT);
+    for (const e of events) console.log(`  ${e.event}: ${JSON.stringify(e.data)}`);
+    console.log(`  outcome: ${pokeOutcome(events)}`);
+    const rescue = events.find((e) => e.event === "rescue")?.data;
+    if (rescue) {
+      const held = await view(INTENTS, "mt_balance_of", { account_id: String(rescue.deposit_address), token_id: String(rescue.asset) });
+      console.log(`  ${rescue.deposit_address} holds ${held} of ${rescue.asset} on ${INTENTS}`);
+    }
+    const requested = logs.find((l) => l.executor === OUTLAYER && l.line.includes("execution_requested"));
+    const id = requested?.line.match(/request_id\\?":(\d+)/)?.[1];
+    if (id) console.log(`  attestation: outlayer-verify tx ${result.transaction.hash} --network testnet --api https://testnet-api.outlayer.ai (request ${id})`);
+  },
+};
+
+if (process.argv[1]?.endsWith("v3.ts")) {
+  assertTestnet(RPC, [INTENTS, FIRST_VAULT, VAULT, OUTLAYER, USER, POKER, USDC, WNEAR]);
+  const run = STEPS[process.argv[2] ?? ""];
+  if (!run) {
+    console.error(`usage: pnpm v3 ${Object.keys(STEPS).join(" | ")}`);
+    process.exit(1);
+  }
+  await run();
+}
