@@ -11,6 +11,7 @@ import { OUTCOME_LABEL, eventTitle, groupRecords, type LedgerEvent } from "../li
 import { FundScene, PolicyScene, RescueScene, WatchScene } from "./art/Scenes";
 import { BacktestExplorer } from "./BacktestExplorer";
 import { HeroWater } from "./HeroWater";
+import { LatestEdition } from "./LatestEdition";
 import { RefusalReceipt } from "./RefusalReceipt";
 import { Playground } from "./Playground";
 import { ButtonLink, Skeleton, cx } from "./ui";
@@ -22,6 +23,7 @@ export function Landing() {
   return (
     <div className="flex flex-col">
       <HeroWater />
+      <LatestEdition />
       <Readouts />
       <Playground />
       <HowItWorks />

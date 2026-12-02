@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { EditionRibbon } from "./LatestEdition";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { DEMO_USER, networkLabel } from "../lib/config";
@@ -182,6 +183,8 @@ function WalletButton() {
 
 export function Header() {
   return (
+    <>
+    <EditionRibbon />
     <header className="sticky top-0 z-30 border-b-2 border-ink bg-paper">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-5 px-4 sm:px-6">
         <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label="Lifeline home">
@@ -206,6 +209,7 @@ export function Header() {
         <NavLinks className="scrollbar-none flex h-11 items-center gap-1 overflow-x-auto border-t-2 border-ink/10 px-3 [mask-image:linear-gradient(to_right,black_85%,transparent)] lg:hidden" />
       </Suspense>
     </header>
+    </>
   );
 }
 
@@ -236,7 +240,7 @@ export function Footer() {
                 Waitlist
               </Link>
               <Link href="/changelog" className="w-fit font-semibold hover:text-sun">
-                Changelog
+                What&apos;s new
               </Link>
             </nav>
             <dl className="flex flex-col gap-3 font-readout text-[12px]">

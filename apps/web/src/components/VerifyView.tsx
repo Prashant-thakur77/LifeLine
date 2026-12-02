@@ -743,7 +743,7 @@ export function VerifyView() {
         <MainnetRefusalsCheck run={run} onReport={onReport} />
       </section>
 
-      <section className="mb-14" aria-labelledby="keyless-title">
+      <section id="keyless" className="mb-14 scroll-mt-28" aria-labelledby="keyless-title">
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="keyless-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
             A keyless vault, on NEAR testnet
