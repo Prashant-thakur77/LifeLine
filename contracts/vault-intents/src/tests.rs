@@ -684,20 +684,82 @@ fn a_poke_spends_the_first_asset_in_the_users_order_that_has_a_reserve() {
 #[test]
 fn the_programs_input_names_the_asset_and_an_intents_deposit() {
     let user = acc(ALICE);
-    let usd: Value = near_sdk::serde_json::from_str(&poke::program_input(&poke::ProgramInput {
-        user: &user, hl_address: "0xab", hl_api: program::HL_API_TESTNET, trigger: 1.5, target: 2.0, asset: USDC, max_amount: 3 * USDC_1, max_usd: None,
-    }))
-    .unwrap();
+    let input = |assets: &[poke::PokeAsset]| -> Value {
+        near_sdk::serde_json::from_str(&poke::program_input(&poke::ProgramInput { user: &user, hl_address: "0xab", hl_api: program::HL_API_TESTNET, trigger: 1.5, target: 2.0, assets })).unwrap()
+    };
+    let usdc = poke::PokeAsset { asset: USDC.into(), max_amount: 3 * USDC_1, max_usd: None };
+    let wnear = poke::PokeAsset { asset: WNEAR.into(), max_amount: 5 * NEAR_1, max_usd: Some(25 * USDC_1) };
+    let usd = input(std::slice::from_ref(&usdc));
     assert_eq!(usd["deposit_type"], "INTENTS");
     assert_eq!(usd["origin_asset"], USDC);
     assert_eq!(usd["min_amount"], "2000000");
     assert!(usd.get("max_usd").is_none());
-    let other: Value = near_sdk::serde_json::from_str(&poke::program_input(&poke::ProgramInput {
-        user: &user, hl_address: "0xab", hl_api: program::HL_API_TESTNET, trigger: 1.5, target: 2.0, asset: WNEAR, max_amount: 5 * NEAR_1, max_usd: Some(25 * USDC_1),
-    }))
-    .unwrap();
+    assert!(usd.get("fallbacks").is_none(), "one asset: the input is as before");
+    // Byte for byte I4's input, field order included.
+    let text = poke::program_input(&poke::ProgramInput { user: &user, hl_address: "0xab", hl_api: program::HL_API_TESTNET, trigger: 1.5, target: 2.0, assets: std::slice::from_ref(&wnear) });
+    assert_eq!(
+        text,
+        format!(r#"{{"v":1,"user":"{ALICE}","hl_address":"0xab","hl_api":"{}","trigger":"1.5","target":"2","max_amount":"{}","min_amount":"1","origin_asset":"{WNEAR}","destination_asset":"{}","refund_to":"{ALICE}","deposit_type":"INTENTS","max_usd":"25000000","min_usd":"2000000"}}"#, program::HL_API_TESTNET, 5 * NEAR_1, quote::HYPERLIQUID_USDC)
+    );
+    let other = input(std::slice::from_ref(&wnear));
     assert_eq!((other["max_usd"].as_str(), other["min_usd"].as_str(), other["min_amount"].as_str()), (Some("25000000"), Some("2000000"), Some("1")));
     assert_eq!(other["refund_to"], ALICE);
+    assert!(other.get("fallbacks").is_none());
+
+    // R-I7: further assets go in `fallbacks`, in order, each with its own limits.
+    let both = input(&[wnear, usdc]);
+    assert_eq!(both["origin_asset"], WNEAR);
+    assert_eq!(both["max_amount"], (5 * NEAR_1).to_string());
+    assert_eq!(both["fallbacks"], json!([{ "origin_asset": USDC, "max_amount": "3000000", "min_amount": "2000000" }]));
+}
+
+#[test]
+fn r_i7_a_poke_offers_every_asset_up_to_the_usd_one() {
+    let now = START + MINUTE_NS;
+    // 0.001 wNEAR of dust ahead of USDC: both are offered, wNEAR first.
+    let mut vault = pokeable(10 * USDC_1, NEAR_1 / 1000, vec![WNEAR, USDC]);
+    as_poker(now, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    let poke = event("poke");
+    assert_eq!(poke["asset"], WNEAR);
+    assert_eq!(poke["max_amount"], (NEAR_1 / 1000).to_string());
+    assert_eq!(poke["fallbacks"], json!([USDC]));
+    assert_eq!(vault.get_pending_poke(acc(ALICE)).unwrap()["assets"], json!([WNEAR, USDC]));
+    assert_eq!(vault.get_pending_poke(acc(ALICE)).unwrap()["asset"], WNEAR);
+
+    // USDC first: it can't be dust, so nothing after it is offered.
+    let mut vault = pokeable(10 * USDC_1, 5 * NEAR_1, vec![USDC, WNEAR]);
+    as_poker(now, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    assert!(event("poke").get("fallbacks").is_none());
+    assert_eq!(vault.get_pending_poke(acc(ALICE)).unwrap()["assets"], json!([USDC]));
+
+    // USDC under the smallest rescue isn't offered; wNEAR alone is.
+    let mut vault = pokeable(USDC_1, NEAR_1 / 1000, vec![WNEAR, USDC]);
+    as_poker(now, 100);
+    let _ = vault.poke(acc(ALICE), None);
+    assert!(event("poke").get("fallbacks").is_none());
+    assert_eq!(vault.get_pending_poke(acc(ALICE)).unwrap()["assets"], json!([WNEAR]));
+}
+
+#[test]
+fn r_i7_an_answer_that_passed_over_wnear_dust_rescues_in_usdc() {
+    let now = START + MINUTE_NS;
+    let mut vault = pokeable(30 * USDC_1, NEAR_1 / 1000, vec![WNEAR, USDC]);
+    let mut skipped = answer(now, USDC, "100", "80", 25 * USDC_1, "p-dust");
+    skipped["skipped"] = json!([WNEAR]);
+    let outcome = poke_and_settle(&mut vault, now, &skipped);
+    assert!(matches!(outcome, PromiseOrValue::Promise(_)), "{:?}", last_event());
+    let rescue = event("rescue");
+    assert_eq!((rescue["via"].as_str(), rescue["asset"].as_str()), (Some("poke"), Some(USDC)));
+    assert_eq!(reserve(&vault, USDC), 5 * USDC_1);
+    assert_eq!(reserve(&vault, WNEAR), NEAR_1 / 1000, "the dust stays");
+
+    // The same answer when the vault only offered wNEAR (USDC under the smallest rescue): refused.
+    let mut vault = pokeable(USDC_1 * 3 / 2, NEAR_1 / 1000, vec![WNEAR, USDC]);
+    let outcome = poke_and_settle(&mut vault, now, &answer(now, USDC, "100", "80", USDC_1 * 3 / 2, "p-dust2"));
+    assert!(matches!(outcome, PromiseOrValue::Value(false)));
+    assert_eq!(last_event().1["reason"], "WRONG_ASSET");
 }
 
 #[test]

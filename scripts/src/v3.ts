@@ -5,8 +5,8 @@
  *
  *   pnpm v3 check                       read back the verifier copy, the vault, the user's reserve and its intents balances
  *   pnpm v3 register | fund | into-intents | policy | deposit | wallet-deposit    the user's set-up, one transaction each
- *   pnpm v3 move                        out of FIRST_VAULT (USDC back to the user's intents account, wNEAR to their NEAR account), into VAULT (USDC by mt_transfer_call, wNEAR from the wallet)
- *   pnpm v3 order usdc|wnear            which asset a rescue spends first
+ *   pnpm v3 move                        out of PREVIOUS_VAULT (USDC back to the user's intents account, wNEAR to their NEAR account), into VAULT (USDC by mt_transfer_call, wNEAR from the wallet)
+ *   pnpm v3 order usdc|wnear [only]     which asset a rescue spends first (wnear: wNEAR, then USDC)
  *   pnpm v3 health                      the user's Hyperliquid testnet health, as the program reads it
  *   pnpm v3 poke [poker]                one poke from an account unrelated to the vault, and how it ended
  *
@@ -24,19 +24,21 @@ export const RPC = "https://test.rpc.fastnear.com";
 export const INTENTS = "lifeline-intents.testnet";
 export const INTENTS_CODE_HASH = "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk";
 /**
- * The v3 vault. FIRST_VAULT ran I4's first build: its USDC poke paid a rescue inside the verifier,
- * and its wNEAR poke showed 1Click refuses an ORIGIN_CHAIN wNEAR pricing quote that refunds
- * wrap.near. The fixed build is pinned by VAULT, the same vault code on a new account (a vault's
- * program is fixed at init).
+ * The v3 vaults, each on its own account since a vault's program is fixed at init:
+ * - lifeline-v3.testnet ran I4's first build: its USDC poke paid a rescue inside the verifier, and
+ *   its wNEAR poke showed 1Click refuses an ORIGIN_CHAIN wNEAR pricing quote that refunds wrap.near.
+ * - lifeline-v3b.testnet pins I4's fixed program and runs cc04483 (code hash
+ *   ec1kkZPf…hqAb, over b42a118's 43MLKqEc…Y1tT, tag v3-testnet-b42a118). It left 0.0689 wNEAR of
+ *   dust, which stopped its pokes while wNEAR stood ahead of USDC (R-I7).
+ * - PREVIOUS_VAULT, lifeline-v3c.testnet, runs I7's first vault build (d75c032, 45pzmedE…Qa9t) and
+ *   pins I7's first program, 5d1be248…97ad, whose FastFS upload was never served: it can't be poked.
+ * - VAULT, lifeline-v3d.testnet, runs I7 after the independent review and pins its program, which
+ *   passes over dust.
  */
-export const FIRST_VAULT = "lifeline-v3.testnet";
-export const VAULT = "lifeline-v3b.testnet";
-/**
- * VAULT runs the reproducible build of cc04483 (contracts/vault-intents after the review fixes),
- * redeployed over the build of b42a118 (tag v3-testnet-b42a118, code hash 43MLKqEc…Y1tT), which
- * FIRST_VAULT still runs.
- */
-export const VAULT_CODE_HASH = "ec1kkZPfGhysknrBUWwxfhSNRwW5vwcyqKCbhy6hqAb";
+export const PREVIOUS_VAULT = "lifeline-v3c.testnet";
+export const VAULT = "lifeline-v3d.testnet";
+/** VAULT runs the reproducible build of f3313fc (contracts/vault-intents, I7 after the review). */
+export const VAULT_CODE_HASH = "AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv";
 export const OUTLAYER = "outlayer.testnet";
 export const USER = "alice.lifeline-team.testnet";
 export const POKER = "lifeline-runner.testnet";
@@ -46,8 +48,11 @@ export const USDC_ASSET = `nep141:${USDC}`;
 export const WNEAR_ASSET = `nep141:${WNEAR}`;
 export const QUOTE_SIGNER = "ed25519:82DdwitgHq5bvhASvXLPn2Anwc2YtJthFYXv616pej8U";
 
-/** I4's program (#86), built reproducibly from 85ce72e: 564,105 bytes. FIRST_VAULT pins 6bb08be's 97350f6b…942e. */
-export const PROGRAM_SHA256 = "e5725876caa425301e8a770b14f2731d2827af4eb2d9b061b4ba3e4535f634d2";
+/**
+ * I7's program (#90) after the review, built reproducibly from its branch: 569,773 bytes.
+ * lifeline-v3b.testnet pins I4's e5725876…34d2 (85ce72e), lifeline-v3.testnet 6bb08be's 97350f6b…942e.
+ */
+export const PROGRAM_SHA256 = "f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb";
 export const PROGRAM_URL = `https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/${PROGRAM_SHA256}.wasm`;
 const NEAR = 10n ** 24n;
 export const POKE_MIN_DEPOSIT = 30_000_000_000_000_000_000_000n;
@@ -58,8 +63,8 @@ export const SETUP = {
   program: { sha256: PROGRAM_SHA256, build_target: "wasm32-wasip2", urls: [PROGRAM_URL] },
   limits: { max_instructions: 2_000_000_000, max_memory_mb: 128, max_execution_seconds: 30 },
   hl_api: HL_TESTNET_API,
-  /** I5's secret row: the stand-in key, readable only by this build, only for runs this vault requests. */
-  secrets_ref: { account_id: "lifeline-team.testnet", profile: "stand-in-v3b" },
+  /** I7's secret row: the stand-in key, readable only by this build, only for runs this vault requests. */
+  secrets_ref: { account_id: "lifeline-team.testnet", profile: "stand-in-v3d" },
   poke_min_deposit: POKE_MIN_DEPOSIT.toString(),
 };
 export const INIT_ARGS = { intents: INTENTS, assets: [USDC_ASSET, WNEAR_ASSET], quote_signer: QUOTE_SIGNER, setup: SETUP };
@@ -144,9 +149,9 @@ const STEPS: Record<string, () => Promise<void>> = {
   },
 
   async move() {
-    const reserve = (await view(FIRST_VAULT, "get_reserve", { user: USER })) as Record<string, string>;
-    await send(USER, FIRST_VAULT, [call("withdraw", { asset: USDC_ASSET, amount: reserve[USDC_ASSET] }, 100, 1n)]);
-    await send(USER, FIRST_VAULT, [call("withdraw", { asset: WNEAR_ASSET, amount: reserve[WNEAR_ASSET], to_near: true }, 150, 1n)]);
+    const reserve = (await view(PREVIOUS_VAULT, "get_reserve", { user: USER })) as Record<string, string>;
+    await send(USER, PREVIOUS_VAULT, [call("withdraw", { asset: USDC_ASSET, amount: reserve[USDC_ASSET] }, 100, 1n)]);
+    await send(USER, PREVIOUS_VAULT, [call("withdraw", { asset: WNEAR_ASSET, amount: reserve[WNEAR_ASSET], to_near: true }, 150, 1n)]);
     await send(USER, INTENTS, [call("mt_transfer_call", { receiver_id: VAULT, token_id: USDC_ASSET, amount: reserve[USDC_ASSET], msg: "" }, 150, 1n)]);
     await send(USER, WNEAR, [call("ft_transfer_call", { receiver_id: VAULT, amount: reserve[WNEAR_ASSET], msg: "" }, 300, 1n)]);
   },
@@ -206,7 +211,7 @@ const STEPS: Record<string, () => Promise<void>> = {
 };
 
 if (process.argv[1]?.endsWith("v3.ts")) {
-  assertTestnet(RPC, [INTENTS, FIRST_VAULT, VAULT, OUTLAYER, USER, POKER, USDC, WNEAR]);
+  assertTestnet(RPC, [INTENTS, PREVIOUS_VAULT, VAULT, OUTLAYER, USER, POKER, USDC, WNEAR]);
   const run = STEPS[process.argv[2] ?? ""];
   if (!run) {
     console.error(`usage: pnpm v3 ${Object.keys(STEPS).join(" | ")}`);

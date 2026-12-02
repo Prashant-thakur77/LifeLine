@@ -56,12 +56,15 @@ pub struct Pending {
     /// What went on to OutLayer. If OutLayer refuses the request, NEAR returns it to the
     /// vault, and the callback sends it back to the poker.
     pub forwarded: u128,
-    /// The asset this poke asked the program to spend; a rescue answer must name it.
-    pub asset: String,
+    /// The assets this poke offered the program, in the user's order; a rescue answer must
+    /// name one of them (the program passes over dust, R-I7).
+    pub assets: Vec<String>,
 }
 
+/// `poke2:` since I7 changed `Pending` (one asset became a list): a record in I4's layout under
+/// `poke:` is never read as the new one.
 fn state_key(user: &AccountId) -> Vec<u8> {
-    [b"poke:".as_slice(), user.as_bytes()].concat()
+    [b"poke2:".as_slice(), user.as_bytes()].concat()
 }
 
 pub(crate) fn load_state(user: &AccountId) -> PokeState {
@@ -77,40 +80,69 @@ pub(crate) fn save_state(user: &AccountId, state: &PokeState) {
 
 /// What the program reads on stdin (docs/v2-status.md, "Input", and docs/v3-intents.md §4).
 /// Every field comes from the vault: the poker chooses nothing but which mirror to fetch the
-/// program from. For the USD asset `max_amount` already holds the caps; for any other asset it
-/// is the reserve in that asset's units and `max_usd` holds the caps.
+/// program from. The first asset's fields sit at the top level, as v2-beta's, and any further
+/// assets in `fallbacks`, in the user's order; the program spends the first that isn't dust.
 pub struct ProgramInput<'a> {
     pub user: &'a AccountId,
     pub hl_address: &'a str,
     pub hl_api: &'a str,
     pub trigger: f64,
     pub target: f64,
-    pub asset: &'a str,
+    /// Never empty.
+    pub assets: &'a [PokeAsset],
+}
+
+/// One asset a poke offers the program. For the USD asset `max_amount` already holds the
+/// caps; for any other asset it is the reserve in that asset's units and `max_usd` holds them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PokeAsset {
+    pub asset: String,
     pub max_amount: u128,
     /// `Some(min(per rescue, left today))` when the asset isn't the USD asset.
     pub max_usd: Option<u128>,
 }
 
-pub fn program_input(i: &ProgramInput) -> String {
-    let mut input = json!({
-        "v": 1,
-        "user": i.user,
-        "hl_address": i.hl_address,
-        "hl_api": i.hl_api,
-        "trigger": i.trigger.to_string(),
-        "target": i.target.to_string(),
-        "max_amount": i.max_amount.to_string(),
-        "min_amount": if i.max_usd.is_some() { "1".to_string() } else { MIN_RESCUE.to_string() },
-        "origin_asset": i.asset,
-        "destination_asset": quote::HYPERLIQUID_USDC,
-        "refund_to": i.user,
-        "deposit_type": "INTENTS",
-    });
-    if let (Some(max_usd), Some(fields)) = (i.max_usd, input.as_object_mut()) {
-        fields.insert("max_usd".into(), json!(max_usd.to_string()));
-        fields.insert("min_usd".into(), json!(MIN_RESCUE.to_string()));
+impl PokeAsset {
+    fn fields(&self) -> near_sdk::serde_json::Map<String, Value> {
+        let mut fields = near_sdk::serde_json::Map::new();
+        fields.insert("origin_asset".into(), json!(self.asset));
+        fields.insert("max_amount".into(), json!(self.max_amount.to_string()));
+        fields.insert("min_amount".into(), json!(if self.max_usd.is_some() { "1".to_string() } else { MIN_RESCUE.to_string() }));
+        if let Some(max_usd) = self.max_usd {
+            fields.insert("max_usd".into(), json!(max_usd.to_string()));
+            fields.insert("min_usd".into(), json!(MIN_RESCUE.to_string()));
+        }
+        fields
     }
-    input.to_string()
+}
+
+/// The most assets a poke offers: the first and the program's limit of 4 fallbacks.
+pub const MAX_OFFERED: usize = 5;
+
+pub fn program_input(i: &ProgramInput) -> String {
+    let Some((first, rest)) = i.assets.split_first() else { return String::new() };
+    let mut fields = near_sdk::serde_json::Map::new();
+    // I4's field order, so an input with one asset is byte for byte I4's.
+    fields.insert("v".into(), json!(1));
+    fields.insert("user".into(), json!(i.user));
+    fields.insert("hl_address".into(), json!(i.hl_address));
+    fields.insert("hl_api".into(), json!(i.hl_api));
+    fields.insert("trigger".into(), json!(i.trigger.to_string()));
+    fields.insert("target".into(), json!(i.target.to_string()));
+    let mut asset = first.fields();
+    for key in ["max_amount", "min_amount", "origin_asset"] {
+        if let Some(value) = asset.remove(key) {
+            fields.insert(key.into(), value);
+        }
+    }
+    fields.insert("destination_asset".into(), json!(quote::HYPERLIQUID_USDC));
+    fields.insert("refund_to".into(), json!(i.user));
+    fields.insert("deposit_type".into(), json!("INTENTS"));
+    fields.extend(asset);
+    if !rest.is_empty() {
+        fields.insert("fallbacks".into(), Value::Array(rest.iter().map(|a| Value::Object(a.fields())).collect()));
+    }
+    Value::Object(fields).to_string()
 }
 
 /// `request_execution`'s arguments, exactly as OutLayer takes them (design §1.2).
@@ -178,22 +210,33 @@ impl Vault {
         if left_today < MIN_RESCUE {
             refuse("OVER_DAILY: less than the smallest rescue is left under the daily cap");
         }
-        // The first asset in the user's order with something to spend (for the USD asset, at least
-        // the smallest rescue).
-        let usd_asset = self.assets[0].clone();
-        let Some((asset, reserve)) = policy
-            .rescue_assets
-            .iter()
-            .map(|asset| (asset.clone(), self.reserve_of(&user, asset)))
-            .find(|(asset, reserve)| if *asset == usd_asset { *reserve >= MIN_RESCUE } else { *reserve > 0 })
-        else {
-            refuse("INSUFFICIENT_RESERVE: the reserve holds less than the smallest rescue");
-        };
         let allowance = policy.max_per_rescue.min(left_today);
+        // Every asset in the user's order with something to spend (for the USD asset, at least
+        // the smallest rescue). The vault can't price the others, so the program passes over
+        // any that are dust and spends the first that isn't (R-I7).
+        let usd_asset = self.assets[0].clone();
+        // A USD reserve that is offered holds at least the smallest rescue, so it is never dust:
+        // the offer stops there, and nothing after it can be spent.
+        let mut offered: Vec<PokeAsset> = vec![];
+        for asset in &policy.rescue_assets {
+            if offered.len() == MAX_OFFERED {
+                break;
+            }
+            let reserve = self.reserve_of(&user, asset);
+            if *asset == usd_asset && reserve >= MIN_RESCUE {
+                offered.push(PokeAsset { asset: asset.clone(), max_amount: allowance.min(reserve), max_usd: None });
+                break;
+            }
+            if *asset != usd_asset && reserve > 0 {
+                offered.push(PokeAsset { asset: asset.clone(), max_amount: reserve, max_usd: Some(allowance) });
+            }
+        }
+        if offered.is_empty() {
+            refuse("INSUFFICIENT_RESERVE: the reserve holds less than the smallest rescue");
+        }
         if allowance < MIN_RESCUE {
             refuse("OVER_PER_RESCUE: the limit per rescue is under the smallest rescue");
         }
-        let (max_amount, max_usd) = if asset == usd_asset { (allowance.min(reserve), None) } else { (reserve, Some(allowance)) };
         if attached.as_yoctonear() < setup.poke_min_deposit.0.max(POKE_HELD.as_yoctonear() + 1) {
             refuse("DEPOSIT_TOO_SMALL: attach at least get_program().poke_min_deposit");
         }
@@ -213,11 +256,16 @@ impl Vault {
                 Promise::new(older.caller).transfer(NearToken::from_yoctonear(older.held)).detach();
             }
         }
-        state.pending = Some(Pending { caller: caller.clone(), nonce, at_block: env::block_height(), held: POKE_HELD.as_yoctonear(), forwarded: forwarded.as_yoctonear(), asset: asset.clone() });
+        state.pending = Some(Pending { caller: caller.clone(), nonce, at_block: env::block_height(), held: POKE_HELD.as_yoctonear(), forwarded: forwarded.as_yoctonear(), assets: offered.iter().map(|a| a.asset.clone()).collect() });
         save_state(&user, &state);
 
-        let input = program_input(&ProgramInput { user: &user, hl_address: &policy.hl_address, hl_api: &setup.hl_api, trigger: policy.trigger, target: policy.target, asset: &asset, max_amount, max_usd });
-        emit("poke", json!({ "user": user, "caller": caller, "nonce": nonce.to_string(), "asset": asset, "max_amount": U128(max_amount), "max_usd": max_usd.map(U128) }));
+        let input = program_input(&ProgramInput { user: &user, hl_address: &policy.hl_address, hl_api: &setup.hl_api, trigger: policy.trigger, target: policy.target, assets: &offered });
+        let first = &offered[0];
+        let mut data = json!({ "user": user, "caller": caller, "nonce": nonce.to_string(), "asset": first.asset, "max_amount": U128(first.max_amount), "max_usd": first.max_usd.map(U128) });
+        if offered.len() > 1 {
+            data["fallbacks"] = json!(offered[1..].iter().map(|a| a.asset.clone()).collect::<Vec<_>>());
+        }
+        emit("poke", data);
         let args = near_sdk::serde_json::to_vec(&request_args(&setup, mirror, &input, &caller)).unwrap_or_default();
         Promise::new(setup.outlayer)
             .function_call_weight("request_execution".to_string(), args, forwarded, Gas::from_gas(0), GasWeight(1))
@@ -291,7 +339,7 @@ impl Vault {
             Ok(request) => request,
             Err(reason) => return settle(pending.held, "poke_answer_rejected", json!({ "reason": reason })),
         };
-        if request.asset != pending.asset {
+        if !pending.assets.contains(&request.asset) {
             return settle(pending.held, "poke_answer_rejected", json!({ "reason": "WRONG_ASSET" }));
         }
         // The user may have switched pokes off while this one was in flight.
@@ -324,7 +372,7 @@ impl Vault {
 
     /// The user's pending poke, if any: who sent it and in which block.
     pub fn get_pending_poke(&self, user: AccountId) -> Option<near_sdk::serde_json::Value> {
-        load_state(&user).pending.map(|p| json!({ "caller": p.caller, "nonce": p.nonce.to_string(), "at_block": p.at_block.to_string(), "asset": p.asset }))
+        load_state(&user).pending.map(|p| json!({ "caller": p.caller, "nonce": p.nonce.to_string(), "at_block": p.at_block.to_string(), "asset": p.assets.first(), "assets": p.assets }))
     }
 }
 

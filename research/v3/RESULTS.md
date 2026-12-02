@@ -88,9 +88,36 @@ Left as it is, and said in the design (R-I7): a poke spends the first asset in t
 | **Poke on the reviewed build: 0.968 wNEAR rescued inside the verifier** | [`ERukkbtZ…`](https://testnet.nearblocks.io/txns/ERukkbtZyp6FurjoHp3ynYyNiVopCUBbGNyCCeg8gV9M) |
 | `order usdc`, so the 0.0689 wNEAR left (R-I7's dust) doesn't stand ahead of USDC | [`ApNoBU8f…`](https://testnet.nearblocks.io/txns/ApNoBU8fRqWPgK5Z2haNXKVdSQPeapyG15B5DMsuwcmm) |
 
+## R-I7 fixed: dust ahead of USDC no longer stops a poke (step I7)
+
+The review's R-I7 left `lifeline-v3b.testnet` with 0.068855974854579395231744 wNEAR of dust after its last wNEAR rescue. With wNEAR ordered ahead of USDC, that dust stopped every poke. I7 (#90, #91) has the vault offer every asset up to the USD one and the program pass over dust. Its run, on the same day:
+
+| | |
+| --- | --- |
+| Program | SHA-256 `f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb`, 569,773 bytes, the reproducible build of #90 after the second review, the same bytes on two builds, served by [FastFS](https://test.fastfs.io/lifeline-team.testnet/outlayer.testnet/f29f9c8a03a13de0e04d6d7de39f32a250eead156b08d1ff1b3bc772846ad0cb.wasm). Secret row profile `stand-in-v3d`, condition `Whitelist [lifeline-v3d.testnet]` |
+| Vault | [`lifeline-v3d.testnet`](https://testnet.nearblocks.io/address/lifeline-v3d.testnet), code hash **`AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv`**: `cargo near build reproducible-wasm` of `f3313fc` (#91), 347,864 bytes. It keeps its key until the v3 PRs are verified |
+| Before the poke | reserve 7 test USDC and the 0.0689 wNEAR of dust, moved from v3b through v3c by both withdraw paths and both deposit paths; `rescue_assets` = wNEAR, then USDC; health 1.823, trigger 2.5 |
+| The poke | [`5T9MdVB4…`](https://testnet.nearblocks.io/txns/5T9MdVB48aZmg1Fq3dsLdmDzS62E5vuJTroFHvtHPNm5) from `lifeline-runner.testnet`. The `poke` event offered `nep141:wrap.testnet` (its whole 0.0689) with `fallbacks: [nep141:usdc.lifeline-team.testnet]` |
+| The answer | `rescue` in USDC with `"skipped":["nep141:wrap.testnet"]`, OutLayer task 425508: outlayer-verify **PROVEN**, all five layers PASS, Intel TCB `UpToDate`, input `9293b5b4…0bfa` → output `f58bf70d…f16b` ([bundle](v3d-dust-attestation-bundle.json)) |
+| Paid | 3 test USDC to `a4d2b3b9…967f` inside the verifier (`mt_balance_of` 3000000), `via: "poke"`. After it: reserve 4 USDC and the same 0.0689 wNEAR, `get_totals` equal to the vault's balance on the verifier for both |
+| The poker | attached 0.03 NEAR, got 0.026618 back: 0.025618 from OutLayer, 0.001 from the vault (it keeps 0.002 for the records) |
+
+`lifeline-v3c.testnet` ran I7's first builds (vault `45pzmedE2vYbEK7JKv7sS1suCTMc66NQpwgm8zPMQa9t` of `d75c032`, program `5d1be248…97ad`). Its program's FastFS upload ([`CjKkWfia…`](https://testnet.nearblocks.io/txns/CjKkWfiaaqqeMzLrSewjQ7Be7QbkhSHXXPFSXQk1vRX6), final, with the whole payload) was never served: still 404 after 35 minutes, while the next upload was served within minutes. A vault's program is fixed at init, so v3c can't be poked; the reserve moved on through it. A second independent review of I7 found nothing critical or important and six minor points, all fixed before v3d: the program drops `skipped` before it would ever drop a rescue to fit 2048 bytes, checks a fallback's price twin only when it reaches it, and calls an asset dust only when its whole reserve is spent; the vault offers at most 5 assets (the program's limit), keeps I4's input field order, and keeps poke state under a new key, `poke2:`.
+
+| I7 transaction | |
+| --- | --- |
+| Program `5d1be248…` to FastFS (never served) | [`CjKkWfia…`](https://testnet.nearblocks.io/txns/CjKkWfiaaqqeMzLrSewjQ7Be7QbkhSHXXPFSXQk1vRX6) |
+| Create `lifeline-v3c.testnet` (faucet), its secret row, deploy and `new` | [`C3MZk28M…`](https://testnet.nearblocks.io/txns/C3MZk28M2AP4krp3DWUkSyperAF2XeLQib5xSmwQSo34), [`5exxrV66…`](https://testnet.nearblocks.io/txns/5exxrV66LA3BYhqowjVtf2YrrsKqvnjbTkpmkx2ssrM4), [`A4a91am6…`](https://testnet.nearblocks.io/txns/A4a91am6DwiieAmz737LSHZ4nYUeNrVEQrV946wWgh2q) |
+| v3c `register`, `policy`, `move` from v3b, `order wnear` | [`DhNxD92F…`](https://testnet.nearblocks.io/txns/DhNxD92F74gaDay11sxcwKL9aC3RAyxvM6v9Ra9DGvxN), [`B4zQDqB5…`](https://testnet.nearblocks.io/txns/B4zQDqB5mB8r2UEwaUFkD5SyrPnMPxNUQCGNeqic9YJA), [`Ecdzk8L3…`](https://testnet.nearblocks.io/txns/Ecdzk8L3dNhw8A31y2q8Cdt884tMRgQPnv9CsyshnWd7), [`AajUWAuN…`](https://testnet.nearblocks.io/txns/AajUWAuNySMmy9Kbsm2ea1dDjZgpdgzcCcXu89Q8f9u), [`8bsHd1bq…`](https://testnet.nearblocks.io/txns/8bsHd1bqgYEZVvEV7Z33NSYpXjoREmMdRCNkZ55kTWGt), [`Ddi4U77M…`](https://testnet.nearblocks.io/txns/Ddi4U77MixNYSTr2oFhPUdL6e93cMDtLWQfANBZafBfJ), [`HuYcRyco…`](https://testnet.nearblocks.io/txns/HuYcRycoFWTSep5RP9Gch4PJfgZ4L4scg1w7XdrWjoWZ), [`B8jv5MJ3…`](https://testnet.nearblocks.io/txns/B8jv5MJ31U2rNgzc3dzKwQWYE31T8kuPMjfZWqXEdi9T) |
+| Program `f29f9c8a…` to FastFS | [`EYxis2fb…`](https://testnet.nearblocks.io/txns/EYxis2fbHzzDyCkkLnWmGrBrR197hMCyUcnJKzVwfiHZ) |
+| Its secret row, create `lifeline-v3d.testnet` (faucet), deploy and `new` | [`HtP3HRNL…`](https://testnet.nearblocks.io/txns/HtP3HRNLHwV1eZDzqYEmBN56HciQ3AjH6fu62xwdnxNQ), [`Dp6QhqZW…`](https://testnet.nearblocks.io/txns/Dp6QhqZWFWhgSQUCVAdMsgLGbPwdkLYB58kpqPrM6GSC), [`3YhhqDrg…`](https://testnet.nearblocks.io/txns/3YhhqDrgezPi4F834oP4peT75xuV7PwMXqQUKANDF8ZL) |
+| v3d `register`, `policy`, `move` from v3c, `order wnear` | [`G5gBgUzH…`](https://testnet.nearblocks.io/txns/G5gBgUzHBJpV5wZh87w36DPemiL9FchiRBFLaeuwtEXs), [`4dDdK5tN…`](https://testnet.nearblocks.io/txns/4dDdK5tNBatcMSMVVybAzX2j8m9SMcunabyknsZvrXUk), [`2w2L1oGw…`](https://testnet.nearblocks.io/txns/2w2L1oGw4Xi6vqR3pSo9szAfjRQSERCdgZmhXnARDxJv), [`EAK6QNuW…`](https://testnet.nearblocks.io/txns/EAK6QNuWEqvxAE3Xva4gMeVSRjCiBbv6zBuQPDb5QLgQ), [`HUnWqFGN…`](https://testnet.nearblocks.io/txns/HUnWqFGNzKCi6h8hw2xghyHhSTYaqoEkJua5s8D2xZ3B), [`Fv25vdvx…`](https://testnet.nearblocks.io/txns/Fv25vdvx8bNgKGd3h1Z1JPfPYkrz1SDKSFRJ3rjx9UdC), [`1K9jXDVF…`](https://testnet.nearblocks.io/txns/1K9jXDVFRkYUVFVmqjVJJu9xdy6KtEGy94kyMhUmGxV), [`HHjvZQDc…`](https://testnet.nearblocks.io/txns/HHjvZQDcA5N9KnZaVWwNmwY4vCemGzQKd8uUVp9vYF9m) |
+| **Poke: dust passed over, 3 USDC rescued inside the verifier** | [`5T9MdVB4…`](https://testnet.nearblocks.io/txns/5T9MdVB48aZmg1Fq3dsLdmDzS62E5vuJTroFHvtHPNm5) |
+
 ## Check it yourself
 
 ```sh
+outlayer-verify bundle research/v3/v3d-dust-attestation-bundle.json --offline   # I7: dust passed over
 pnpm v3 check     # the verifier copy's code hash (mainnet's), the vault's build, program, reserve, totals and intents balances
 outlayer-verify bundle research/v3/v3b-wnear-attestation-bundle.json --offline
 outlayer-verify tx 9bDZyqAikimJgbyeqE2KyeTbQR8vY56ktjXW6rR9KDsu --network testnet --api https://testnet-api.outlayer.ai
