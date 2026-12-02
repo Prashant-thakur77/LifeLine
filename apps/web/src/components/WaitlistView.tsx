@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { MAX_NAME, MAX_NOTE } from "@lifeline/waitlist";
 import { useReducedMotion } from "../hooks/useReducedMotion";
 import { ticketPng } from "../lib/ticket-image";
@@ -9,6 +9,7 @@ import {
   joinWaitlist, leaveWaitlist, nextStep, problemWith, shareHref, toggle, understand, withStory,
   type Draft, type Step, type Ticket,
 } from "../lib/waitlist";
+import { CrewBadge } from "./CrewBadge";
 import { Mark } from "./Shell";
 import { Button, CopyButton, Field, Notice, PaperRule, cx, inputClass } from "./ui";
 
@@ -96,56 +97,6 @@ function Choices<T extends string>({ legend, list, labels, chosen, many, onPick 
         );
       })}
     </fieldset>
-  );
-}
-
-/** The boarding pass, filling in as the talk goes on. It leans towards the pointer. */
-function Pass({ draft, ticket, reduced }: { draft: Draft; ticket: Ticket | null; reduced: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const lean = (event: PointerEvent<HTMLDivElement>) => {
-    const el = ref.current;
-    if (!el || reduced || event.pointerType === "touch") return;
-    const box = el.getBoundingClientRect();
-    const x = (event.clientX - box.left) / box.width - 0.5;
-    const y = (event.clientY - box.top) / box.height - 0.5;
-    el.style.transform = `rotateX(${(-y * 14).toFixed(2)}deg) rotateY(${(x * 16).toFixed(2)}deg)`;
-  };
-  const rows: [string, string][] = [
-    ["Here to", draft.role ? ROLE_LABEL[draft.role] : ""],
-    ["Trades on", draft.venues.map((v) => VENUE_LABEL[v]).join(", ")],
-    ["Money on", draft.chains.map((c) => CHAIN_LABEL[c]).join(", ")],
-    ["Margin", draft.size ? SIZE_LABEL[draft.size] : ""],
-    ["Asked for", draft.wants.map((w) => WANT_LABEL[w]).join(", ")],
-  ];
-  return (
-    <div className="[perspective:1100px]" onPointerMove={lean} onPointerLeave={() => ref.current && (ref.current.style.transform = "")}>
-      <div ref={ref} className="wl-pass relative overflow-hidden rounded-2xl border-2 border-ink bg-card transition-transform duration-300 ease-out will-change-transform">
-        <div className="flex items-center justify-between border-b-2 border-ink bg-sun px-5 py-3">
-          <span className="text-[19px] font-black uppercase [font-variation-settings:'wdth'_72]">Boarding pass</span>
-          <Mark className={cx("size-8", ticket && "wl-spin")} />
-        </div>
-        <div className="px-5 pb-5 pt-4">
-          <p className="font-readout text-[10.5px] uppercase tracking-[0.1em] text-muted">Passenger</p>
-          <p className="min-h-[1.1em] break-words text-[34px] font-extrabold uppercase leading-none [font-variation-settings:'wdth'_72]">{draft.name.trim() || <span className="text-ink/20">You</span>}</p>
-          <dl className="mt-4 grid gap-2.5 text-[14px]">
-            {rows.map(([label, value]) => (
-              <div key={label} className="grid grid-cols-[84px_1fr] gap-3 border-t border-line pt-2.5">
-                <dt className="text-muted">{label}</dt>
-                <dd key={value} className={cx("min-w-0 font-semibold", value && "wl-stamp")}>
-                  {value || <span className="text-ink/25">·····</span>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        <div className="relative border-t-2 border-dashed border-ink px-5 py-4">
-          <span className="absolute -left-3.5 -top-3.5 size-6 rounded-full border-2 border-ink bg-paper" aria-hidden />
-          <span className="absolute -right-3.5 -top-3.5 size-6 rounded-full border-2 border-ink bg-paper" aria-hidden />
-          <p className="font-readout text-[10.5px] uppercase tracking-[0.1em] text-muted">Berth</p>
-          <p className={cx("font-readout text-[30px] leading-tight", ticket ? "wl-stamp text-rescue-ink" : "text-ink/20")}>{ticket?.berth ?? "···-···"}</p>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -346,11 +297,11 @@ export function WaitlistView() {
             {problem}
           </p>
           <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-body">
-            Privacy: we keep your email, what brings you here, which link you came by and when. The other answers only fill in your pass, in this browser. Only the Lifeline team reads it, and your leave code deletes it.
+            Privacy: we keep your email, what brings you here, which link you came by and when. The other answers only fill in your crew badge, in this browser. Only the Lifeline team reads it, and your leave code deletes it.
           </p>
         </form>
         <div className="lg:pt-10">
-          <Pass draft={step === "story" ? withStory(draft) : draft} ticket={null} reduced={reduced} />
+          <CrewBadge draft={step === "story" ? withStory(draft) : draft} ticket={null} reduced={reduced} />
         </div>
       </div>
       <div role="progressbar" aria-label="Waitlist" aria-valuemin={0} aria-valuemax={STEPS.length} aria-valuenow={STEPS.indexOf(step)}>
@@ -392,7 +343,7 @@ function Aboard({ draft, ticket, reduced, heading }: { draft: Draft; ticket: Tic
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <Button variant="primary" size="lg" onClick={save}>
-              Save my pass
+              Save my badge
             </Button>
             <a href={shareHref(ticket.berth)} target="_blank" rel="noreferrer noopener" className="inline-flex h-12 items-center rounded-lg border-2 border-ink bg-card px-5 text-[15px] font-bold shadow-[3px_3px_0_var(--color-ink)] hover:bg-paper-2">
               Post it on X
@@ -406,7 +357,7 @@ function Aboard({ draft, ticket, reduced, heading }: { draft: Draft; ticket: Tic
           </Notice>
         </div>
         <div className="wl-land">
-          <Pass draft={draft} ticket={ticket} reduced={reduced} />
+          <CrewBadge draft={draft} ticket={ticket} reduced={reduced} />
         </div>
       </div>
       <Sea progress={1} />

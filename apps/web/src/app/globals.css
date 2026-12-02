@@ -523,6 +523,41 @@ body::after {
   }
 }
 
+/* The crew badge on the waitlist: a plaited rope, a card that turns over, routes drawn on its chart. */
+.bd-rope {
+  background: repeating-linear-gradient(135deg, var(--color-rescue) 0 7px, var(--color-paper) 7px 12px, var(--color-rescue) 12px 19px, var(--color-sun) 19px 22px);
+}
+.bd-flip {
+  transform-style: preserve-3d;
+  transition: transform 750ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bd-flipped {
+  transform: rotateY(180deg);
+}
+.bd-face {
+  backface-visibility: hidden;
+}
+.bd-back {
+  transform: rotateY(180deg);
+}
+.bd-route {
+  animation: bd-route 900ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes bd-route {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+.bd-pop {
+  animation: bd-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+@keyframes bd-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
