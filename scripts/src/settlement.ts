@@ -3,7 +3,18 @@
  * plain `mt_transfer` on intents.near into an INTENTS deposit address? The v3 vault pays every
  * rescue that way, not with a signed intent. Pure parts here; the run is intents-settlement.ts.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { isSignedBy1Click } from "@lifeline/intents";
+
+/** A mainnet key saved by near-cli or this repo's set-up, if there is one. Never printed. */
+function credentialsKey(account: string): string | null {
+  const path = join(homedir(), ".near-credentials", "mainnet", `${account}.json`);
+  if (!existsSync(path)) return null;
+  const key = (JSON.parse(readFileSync(path, "utf8")) as { private_key?: string }).private_key;
+  return typeof key === "string" ? key : null;
+}
 
 export const INTENTS = "intents.near";
 /** Native USDC on NEAR mainnet, as intents.near names it. */
@@ -46,8 +57,8 @@ export function readSettings(argv: string[], env: Record<string, string | undefi
   if (NEVER.includes(account)) throw new Error(`${account} is never used by this check`);
   const hlAddress = env.HL_MAINNET_ADDRESS?.trim() ?? "";
   if (!HL.test(hlAddress)) throw new Error("set HL_MAINNET_ADDRESS in .env to the Hyperliquid account to pay");
-  const key = env.SETTLEMENT_NEAR_PRIVATE_KEY?.trim() || null;
-  if (send && (key === null || !key.startsWith("ed25519:"))) throw new Error("--send needs SETTLEMENT_NEAR_PRIVATE_KEY (ed25519:…) in .env");
+  const key = env.SETTLEMENT_NEAR_PRIVATE_KEY?.trim() || (send ? credentialsKey(account) : null);
+  if (send && (key === null || !key.startsWith("ed25519:"))) throw new Error("--send needs SETTLEMENT_NEAR_PRIVATE_KEY (ed25519:…) in .env, or ~/.near-credentials/mainnet/<account>.json");
   return { step: step as Settings["step"], send, account, key: send ? key : null, hlAddress };
 }
 

@@ -29,7 +29,7 @@ describe("readSettings", () => {
 
   it("needs the Hyperliquid address, and the key to spend", () => {
     expect(() => readSettings(["check"], { ...ENV, HL_MAINNET_ADDRESS: "" })).toThrow(/HL_MAINNET_ADDRESS/);
-    expect(() => readSettings(["pay", "--send"], { ...ENV, SETTLEMENT_NEAR_PRIVATE_KEY: "" })).toThrow(/SETTLEMENT_NEAR_PRIVATE_KEY/);
+    expect(() => readSettings(["pay", "--send"], { ...ENV, SETTLEMENT_NEAR_ACCOUNT: "no-such-account-for-tests.near", SETTLEMENT_NEAR_PRIVATE_KEY: "" })).toThrow(/SETTLEMENT_NEAR_PRIVATE_KEY/);
   });
 });
 
