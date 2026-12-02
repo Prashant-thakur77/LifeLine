@@ -12,6 +12,7 @@ import { keeper } from "../lib/keeper";
 import { pageHref } from "../lib/links";
 import { lastRescueStory, storyLog, type LogLine } from "../lib/replay";
 import { simRestCountdown } from "../lib/sim";
+import { RealOnChain } from "./RealOnChain";
 import { replayBeats, type Beat } from "../lib/waterline";
 import { Mark } from "./Shell";
 import { ButtonLink, cx } from "./ui";
@@ -149,7 +150,13 @@ export function HeroWater() {
         </div>
       </div>
 
-      <div className="relative mt-8 sm:mt-10">
+      <RealOnChain />
+
+      <p className="mt-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-readout text-[12px] text-ink sm:mt-12">
+        <span className="rounded-sm bg-sim-ink px-1.5 py-0.5 uppercase tracking-[0.08em] text-paper">Simulated demo</span>
+        <span className="text-body">{DEMO_USER} on the demo keeper: real prices and real 1Click quotes, with a scripted price drop.</span>
+      </p>
+      <div className="relative mt-4">
         <Waterline
           className="relative -mx-4 h-[clamp(380px,54vh,560px)] sm:-mx-6 lg:mx-[calc(50%-50vw)]"
           health={shown}

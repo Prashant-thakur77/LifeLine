@@ -137,7 +137,8 @@ function LiveFeed() {
             <span className="absolute inset-0 animate-ping rounded-full bg-ink/40" aria-hidden />
             <span className="relative size-2.5 rounded-full bg-ink" aria-hidden />
           </span>
-          Latest on the ledger
+          Latest on the demo ledger
+          <span className="rounded-sm bg-sim-ink px-1.5 py-0.5 font-readout text-[10.5px] font-normal uppercase tracking-[0.08em] text-paper">Simulated demo</span>
         </h3>
         <Link href="/ledger" className="text-[14px] font-semibold text-ink underline decoration-2 underline-offset-4 hover:decoration-rescue">
           All of it&nbsp;→
