@@ -221,7 +221,9 @@ fn priced_rescue(net: &mut dyn Net, input: &Input, usd: &UsdLimits, s: &Snapshot
     // A first size without the fee, so limits too small fail before any quote.
     sized_within(input, s, 0.0, &usd.max, usd.min)?;
     let reserve = digits(&input.max_amount).filter(|r| *r > 0).ok_or("the reserve is empty")?;
-    let probe = get_quote(net, dry, one_click).map_err(|why| format!("the dry quote was refused: {why}"))?;
+    // The pricing quote has the rescue's deposit type: 1Click refuses an ORIGIN_CHAIN quote for
+    // a token whose refund account isn't registered with it (wNEAR refunding wrap.near).
+    let probe = get_quote_as(net, dry, one_click, input.deposit_type).map_err(|why| format!("the dry quote was refused: {why}"))?;
     let fee = digits(&probe.withdraw_fee).ok_or("the dry quote's fee can't be read")?;
     let out = digits(&probe.amount_out).ok_or("the dry quote's price can't be read")?;
     // 8-decimal Hyperliquid USDC per base unit of the asset, before 1Click's flat fee.
@@ -306,8 +308,8 @@ fn run(stdin: &str, net: &mut dyn Net, env: &Env, one_click: &VerifyingKey) -> V
 
     // Request 4: a dry quote for 1Click's fee, on a first size without it. It prices
     // mainnet USDC, and in testnet mode refunds a mainnet account (see the constants).
-    // Dry quotes stay ORIGIN_CHAIN whatever the rescue's deposit type: the price and the
-    // fee are the same (docs/v3-intents.md §2), and nothing is paid through them.
+    // The USDC fee quote stays ORIGIN_CHAIN (the price and fee are the same, docs/v3-intents.md
+    // §2, and nothing is paid through it); another asset's pricing quote takes the rescue's type.
     let fee_refund_to = if env.stand_in_key.is_some() { FEE_QUOTE_TESTNET_REFUND_TO } else { input.refund_to.as_str() };
     let (amount, priced) = match (&input.usd, &twin) {
         // Another asset: one dry quote for its whole reserve gives its price and the fee.

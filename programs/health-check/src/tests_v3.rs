@@ -45,6 +45,12 @@ fn recorded_dry() -> Value {
     serde_json::from_str(include_str!("../../../packages/intents/test/recorded/quote-dry.json")).unwrap()
 }
 
+/// The same request with `depositType` and `refundType` INTENTS, as 1Click answered it live
+/// on 2 December 2026 (dry, no funds), signed with 1Click's key.
+fn recorded_dry_intents() -> Value {
+    serde_json::from_str(include_str!("../tests/fixtures/quote-dry-intents.json")).unwrap()
+}
+
 /// A reply for the fake 1Click to give.
 enum Reply {
     Value(Value),
@@ -286,6 +292,9 @@ fn a_wnear_reserve_on_testnet_is_priced_by_wrap_near_and_sized_in_dollars() {
     assert_eq!(dry["recipient"], HL);
     assert_eq!(dry["refundTo"], "wrap.near");
     assert_eq!(dry["dry"], true);
+    // INTENTS, as the rescue's: 1Click refuses an ORIGIN_CHAIN wNEAR quote refunding wrap.near
+    // (the wNEAR contract isn't registered with itself), with "HTTP 400: Internal server error".
+    assert_eq!((dry["depositType"].as_str(), dry["refundType"].as_str()), (Some("INTENTS"), Some("INTENTS")));
 
     // Needed is far over the $25 cap, so the size is the cap.
     let price = fake_price(10u128.pow(25), per_unit);
@@ -348,22 +357,23 @@ fn a_wnear_rescue_on_the_2_usdc_floor_is_worth_at_least_2_usdc() {
 
 #[test]
 fn a_testnet_usdc_reserve_with_max_usd_is_priced_by_1clicks_own_dry_quote() {
-    // The recorded dry quote is what this asks for: 5 NEAR USDC to HL, refunding wrap.near.
+    // The recorded INTENTS dry quote is what this asks for: 5 NEAR USDC to HL, refunding wrap.near.
     let user = "alice.lifeline-team.testnet";
     let text = input(user, HL_TESTNET, TESTNET_USDC, "5000000", json!({ "deposit_type": "INTENTS", "max_usd": "3000000", "min_usd": "2000000" }));
-    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), ok(recorded_dry()), ok(state(1.25))]);
+    let mut net = Fake::new(vec![ok(state(1.3)), ok(json!("default")), ok(recorded_dry_intents()), ok(state(1.25))]);
     let out = answer(&text, &mut net, &testnet());
     assert_eq!(out["decision"], "rescue", "{out}");
     assert_eq!(net.quotes[0]["originAsset"], USDC);
     assert_eq!(net.quotes[0]["amount"], "5000000");
-    // price = (468422200 + 31530000) / 5000000 = 99.99044 per base unit.
-    let price = (468_422_200u128 + FEE) as f64 / 5_000_000.0;
+    assert_eq!((net.quotes[0]["depositType"].as_str(), net.quotes[0]["refundType"].as_str()), (Some("INTENTS"), Some("INTENTS")));
+    // price = (468364458 + 31530000) / 5000000 = 99.9788916 per base unit.
+    let price = (468_364_458u128 + FEE) as f64 / 5_000_000.0;
     let amount_in = spec_amount_in(3_000_000, price, 5_000_000);
-    assert_eq!(amount_in, 3_000_287);
-    assert_eq!(out["rescue"]["amount"], "3000287");
+    assert_eq!(amount_in, 3_000_634);
+    assert_eq!(out["rescue"]["amount"], "3000634");
     let q: Value = serde_json::from_str(out["rescue"]["quote"].as_str().unwrap()).unwrap();
-    passes_v3_vault_checks(&q, user, TESTNET_USDC, "3000287", true);
-    assert_eq!(q["amountOut"], (300_000_017u128 - FEE).to_string());
+    passes_v3_vault_checks(&q, user, TESTNET_USDC, "3000634", true);
+    assert_eq!(q["amountOut"], ((3_000_634f64 * price).floor() as u128 - FEE).to_string());
 }
 
 #[test]
