@@ -110,8 +110,10 @@ async function main() {
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  const refunded = await view<string>(INTENTS, "mt_balance_of", { account_id: s.account, token_id: USDC_ASSET });
-  console.log(`\nNEAR tx:            ${tx}\nStatus:             ${ONE_CLICK}/v0/status?depositAddress=${depositAddress}\nHyperliquid:        ${before} → ${await perps(s.hlAddress)} USDC${balanceAt === null ? "" : ` (${(balanceAt / 1000).toFixed(1)} s after paying)`}\n${INTENTS} balance now: ${usdc(refunded)}`);
+  // The outcome is already printed above; a failed read here must not end the run with an error.
+  const left = await view<string>(INTENTS, "mt_balance_of", { account_id: s.account, token_id: USDC_ASSET }).then((units) => usdc(units), () => "unreadable, run check");
+  const afterHl = await perps(s.hlAddress).then(String, () => "unreadable");
+  console.log(`\nNEAR tx:            ${tx}\nStatus:             ${ONE_CLICK}/v0/status?depositAddress=${depositAddress}\nHyperliquid:        ${before} → ${afterHl} USDC${balanceAt === null ? "" : ` (${(balanceAt / 1000).toFixed(1)} s after paying)`}\n${INTENTS} balance now: ${left}`);
   return last === "SUCCESS" ? 0 : 2;
 }
 
