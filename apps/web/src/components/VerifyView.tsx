@@ -823,7 +823,7 @@ export function VerifyView() {
         </section>
       ))}
 
-      <section className="mb-14" aria-labelledby="refusal-lab-title">
+      <section id="refusals" className="mb-14 scroll-mt-28" aria-labelledby="refusal-lab-title">
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="refusal-lab-title" className="text-[clamp(28px,3.4vw,44px)] font-extrabold uppercase leading-none text-ink [font-variation-settings:'wdth'_70]">
             Mainnet refusal lab
