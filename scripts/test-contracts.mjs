@@ -6,6 +6,7 @@
 // toolchain there is a failure.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { ensureIntentsWasm } from "./intents-wasm.mjs";
 import { ensureSandbox } from "./near-sandbox.mjs";
 
 const manifests = ["contracts/vault/Cargo.toml", "contracts/vault-intents/Cargo.toml"].filter((m) => existsSync(m));
@@ -41,6 +42,8 @@ if (!hasWasm) {
   const path = await ensureSandbox();
   if (path !== null) env.NEAR_SANDBOX_BIN_PATH = path;
 }
+// v3's sandbox tests run against mainnet intents.near's exact bytes (read, never sent to).
+if (hasWasm && !env.INTENTS_WASM && manifests.some((m) => m.includes("vault-intents"))) env.INTENTS_WASM = await ensureIntentsWasm();
 
 for (const manifest of manifests) {
   const { status } = spawnSync("cargo", ["test", "--manifest-path", manifest, ...extra], { stdio: "inherit", env });
