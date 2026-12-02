@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PREVIOUS_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, VAULT, WNEAR_ASSET } from "../src/v3";
+import { FUNDER, PREVIOUS_VAULT, INIT_ARGS, INTENTS, INTENTS_CODE_HASH, POKER, POLICY, PROGRAM_SHA256, PROGRAM_URL, SETUP, USDC_ASSET, USDC_FROM_WALLET, USDC_MINT, USDC_VIA_INTENTS, USER, VAULT, VAULT_CODE_HASH, WNEAR_ASSET, freshPokerName, keylessProblems, pokerRole } from "../src/v3";
 
 describe("v3 on testnet", () => {
   it("points the vault at the intents copy, holding test USDC first and testnet wNEAR", () => {
@@ -32,5 +32,38 @@ describe("v3 on testnet", () => {
 
   it("deposits the minted USDC through both paths, all of it", () => {
     expect(BigInt(USDC_VIA_INTENTS) + BigInt(USDC_FROM_WALLET)).toBe(BigInt(USDC_MINT));
+  });
+});
+
+describe("v3d keyless", () => {
+  const key = (public_key: string, permission: unknown = "FullAccess") => ({ public_key, access_key: { permission } });
+  const ok = { codeHash: VAULT_CODE_HASH, program: SETUP, keys: [key("ed25519:local")], localKey: "ed25519:local" };
+
+  it("deletes only the one full-access key it holds, on the expected build and program", () => {
+    expect(keylessProblems(ok)).toEqual([]);
+  });
+
+  it("refuses another build, another program, or keys it can't account for", () => {
+    expect(keylessProblems({ ...ok, codeHash: "other" })).toEqual([`code hash other, not the expected ${VAULT_CODE_HASH}`]);
+    expect(keylessProblems({ ...ok, program: { ...SETUP, hl_api: "https://api.hyperliquid.xyz" } })).toEqual(["get_program isn't the program this script pins"]);
+    expect(keylessProblems({ ...ok, keys: [] })).toEqual(["the vault has 0 keys, not exactly 1"]);
+    expect(keylessProblems({ ...ok, keys: [key("ed25519:local"), key("ed25519:other")] })).toEqual(["the vault has 2 keys, not exactly 1"]);
+    expect(keylessProblems({ ...ok, keys: [key("ed25519:local", { FunctionCall: {} })] })).toEqual(["its one key isn't a full-access key"]);
+    expect(keylessProblems({ ...ok, keys: [key("ed25519:other")] })).toEqual(["its one key isn't the key in ~/.near-credentials/testnet"]);
+  });
+
+  it("names a fresh poker as a top-level testnet account", () => {
+    expect(freshPokerName(Date.UTC(2026, 11, 3, 9, 5, 30))).toBe("v3d-poker-202612030905.testnet");
+  });
+
+  it("only lets an account with no role poke", () => {
+    expect(pokerRole("v3d-poker-202612030905.testnet", POLICY)).toBeNull();
+    expect(pokerRole(POKER, POLICY)).toBeNull();
+    expect(pokerRole(VAULT, POLICY)).toBe("it is the vault");
+    expect(pokerRole(USER, POLICY)).toBe("it is the user");
+    expect(pokerRole(POLICY.keeper, POLICY)).toBe("it is the user's keeper");
+    expect(pokerRole(INTENTS, POLICY)).toBe("it is the verifier");
+    expect(pokerRole(SETUP.secrets_ref.account_id, POLICY)).toBe("it owns the program's secrets");
+    expect(pokerRole(FUNDER, POLICY)).toBeNull();
   });
 });

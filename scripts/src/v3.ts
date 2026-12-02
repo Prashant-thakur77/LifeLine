@@ -8,14 +8,16 @@
  *   pnpm v3 move                        out of PREVIOUS_VAULT (USDC back to the user's intents account, wNEAR to their NEAR account), into VAULT (USDC by mt_transfer_call, wNEAR from the wallet)
  *   pnpm v3 order usdc|wnear [only]     which asset a rescue spends first (wnear: wNEAR, then USDC)
  *   pnpm v3 health                      the user's Hyperliquid testnet health, as the program reads it
+ *   pnpm v3 keyless                     read back VAULT's code hash and program, then delete its one full-access key
+ *   pnpm v3 new-poker                   a fresh top-level testnet account with no role, made and funded (0.5 NEAR) by FUNDER
  *   pnpm v3 poke [poker]                one poke from an account unrelated to the vault, and how it ended
  *
  * Keys come from ~/.near-credentials/testnet and are never printed.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Account, actions, JsonRpcProvider, teraToGas, type KeyPairString } from "near-api-js";
+import { Account, actions, JsonRpcProvider, KeyPair, PublicKey, teraToGas, type KeyPairString } from "near-api-js";
 import { assertTestnet } from "./v2-alpha";
 import { HL_ADDRESS, HL_TESTNET_API, crossHealth, pokeOutcome, vaultEvents } from "./v2-beta";
 
@@ -33,7 +35,7 @@ export const INTENTS_CODE_HASH = "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk";
  * - PREVIOUS_VAULT, lifeline-v3c.testnet, runs I7's first vault build (d75c032, 45pzmedE…Qa9t) and
  *   pins I7's first program, 5d1be248…97ad, whose FastFS upload was never served: it can't be poked.
  * - VAULT, lifeline-v3d.testnet, runs I7 after the independent review and pins its program, which
- *   passes over dust.
+ *   passes over dust. Keyless since I9 (7sXSn9pB…): the steps that sign as the vault no longer work.
  */
 export const PREVIOUS_VAULT = "lifeline-v3c.testnet";
 export const VAULT = "lifeline-v3d.testnet";
@@ -42,6 +44,10 @@ export const VAULT_CODE_HASH = "AfN4ZSyC11f8yNrwPYbZFmD4QmJfNc5e8Lk6RAsMjfcv";
 export const OUTLAYER = "outlayer.testnet";
 export const USER = "alice.lifeline-team.testnet";
 export const POKER = "lifeline-runner.testnet";
+/** Creates a fresh poker and sends it its gas money, nothing else: the earlier poker, a faucet account with no role. */
+export const FUNDER = POKER;
+// A poke prepays 300 Tgas at the pessimistic gas price (about 0.33 NEAR held, most of it refunded).
+export const POKER_FUNDING = 500_000_000_000_000_000_000_000n;
 export const USDC = "usdc.lifeline-team.testnet";
 export const WNEAR = "wrap.testnet";
 export const USDC_ASSET = `nep141:${USDC}`;
@@ -109,6 +115,36 @@ async function send(signer: string, receiverId: string, list: ReturnType<typeof 
 
 const call = (method: string, args: Record<string, unknown>, tgas: number, deposit: bigint) => actions.functionCall(method, args, teraToGas(tgas), deposit);
 
+type KeyView = { public_key: string; access_key: { permission: unknown } };
+
+/** Everything that must hold before the keyless step deletes the vault's last key; empty means go. */
+export function keylessProblems(seen: { codeHash: string; program: unknown; keys: KeyView[]; localKey: string }): string[] {
+  const problems: string[] = [];
+  if (seen.codeHash !== VAULT_CODE_HASH) problems.push(`code hash ${seen.codeHash}, not the expected ${VAULT_CODE_HASH}`);
+  if (JSON.stringify(seen.program) !== JSON.stringify(SETUP)) problems.push("get_program isn't the program this script pins");
+  if (seen.keys.length !== 1) problems.push(`the vault has ${seen.keys.length} keys, not exactly 1`);
+  else if (seen.keys[0]!.access_key.permission !== "FullAccess") problems.push("its one key isn't a full-access key");
+  else if (seen.keys[0]!.public_key !== seen.localKey) problems.push("its one key isn't the key in ~/.near-credentials/testnet");
+  return problems;
+}
+
+/** A fresh top-level testnet name for a stranger who pokes, from the time it is made. */
+export function freshPokerName(nowMs: number): string {
+  return `v3d-poker-${new Date(nowMs).toISOString().slice(0, 16).replace(/[-:T]/g, "")}.testnet`;
+}
+
+/** Why an account can't be the stranger who pokes; null when it has no role. */
+export function pokerRole(poker: string, policy: { keeper: string }): string | null {
+  if (poker === VAULT) return "it is the vault";
+  if (poker === USER) return "it is the user";
+  if (poker === policy.keeper) return "it is the user's keeper";
+  if (poker === INTENTS) return "it is the verifier";
+  if (poker === SETUP.secrets_ref.account_id) return "it owns the program's secrets";
+  return null;
+}
+
+const accessKeys = async (id: string) => ((await provider.query({ request_type: "view_access_key_list", finality: "final", account_id: id })) as unknown as { keys: KeyView[] }).keys;
+
 const STEPS: Record<string, () => Promise<void>> = {
   /** The verifier copy and the vault on both tokens, and the user on wNEAR. */
   async register() {
@@ -171,8 +207,7 @@ const STEPS: Record<string, () => Promise<void>> = {
   async check() {
     const account = (await provider.query({ request_type: "view_account", finality: "final", account_id: INTENTS })) as unknown as { code_hash: string };
     console.log(`  ${INTENTS} code hash ${account.code_hash} (${account.code_hash === INTENTS_CODE_HASH ? "mainnet intents.near's" : "NOT mainnet's"})`);
-    const keys = (id: string) => provider.query({ request_type: "view_access_key_list", finality: "final", account_id: id }) as unknown as Promise<{ keys: unknown[] }>;
-    console.log(`  ${INTENTS} has ${(await keys(INTENTS)).keys.length} keys; ${VAULT} has ${(await keys(VAULT)).keys.length}`);
+    console.log(`  ${INTENTS} has ${(await accessKeys(INTENTS)).length} keys; ${VAULT} has ${(await accessKeys(VAULT)).length}`);
     const vault = (await provider.query({ request_type: "view_account", finality: "final", account_id: VAULT })) as unknown as { code_hash: string };
     console.log(`  ${VAULT} code hash ${vault.code_hash} (${vault.code_hash === VAULT_CODE_HASH ? "the expected build" : "NOT the expected build"})`);
     const program = await view(VAULT, "get_program");
@@ -186,10 +221,44 @@ const STEPS: Record<string, () => Promise<void>> = {
     }
   },
 
+  /** Reads back what the vault runs, then deletes its one key: from here nobody can change its code or state. */
+  async keyless() {
+    const [account, program, keys] = await Promise.all([
+      provider.query({ request_type: "view_account", finality: "final", account_id: VAULT }) as unknown as Promise<{ code_hash: string }>,
+      view(VAULT, "get_program"),
+      accessKeys(VAULT),
+    ]);
+    const localKey = String(JSON.parse(readFileSync(join(CREDS, `${VAULT}.json`), "utf8")).public_key);
+    console.log(`  ${VAULT} code hash ${account.code_hash} (${account.code_hash === VAULT_CODE_HASH ? "the expected build" : "NOT the expected build"})`);
+    console.log(`  get_program: ${JSON.stringify(program)}`);
+    console.log(`  keys before: ${keys.length} (${keys.map((k) => `${k.public_key} ${JSON.stringify(k.access_key.permission)}`).join(", ")})`);
+    const problems = keylessProblems({ codeHash: account.code_hash, program, keys, localKey });
+    if (problems.length > 0) throw new Error(`not deleting: ${problems.join("; ")}`);
+    await send(VAULT, VAULT, [actions.deleteKey(PublicKey.fromString(localKey))]);
+    const after = await accessKeys(VAULT);
+    console.log(`  keys after: ${after.length}`);
+    if (after.length !== 0) throw new Error(`${VAULT} still has ${after.length} keys`);
+  },
+
+  /** A fresh account through the testnet registrar; its key is saved to ~/.near-credentials/testnet and never printed. */
+  async "new-poker"() {
+    const id = freshPokerName(Date.now());
+    assertTestnet(RPC, [id]);
+    const pair = KeyPair.fromRandom("ed25519");
+    const publicKey = pair.getPublicKey().toString();
+    writeFileSync(join(CREDS, `${id}.json`), JSON.stringify({ account_id: id, public_key: publicKey, private_key: pair.toString() }), { mode: 0o600, flag: "wx" });
+    await send(FUNDER, "testnet", [call("create_account", { new_account_id: id, new_public_key: publicKey }, 100, POKER_FUNDING)]);
+    const made = (await provider.query({ request_type: "view_account", finality: "final", account_id: id })) as unknown as { amount: string; code_hash: string };
+    console.log(`  new poker ${id}: ${Number(made.amount) / 1e24} NEAR, code hash ${made.code_hash}; run: pnpm v3 poke ${id}`);
+  },
+
   async poke() {
     const poker = process.argv[3] ?? POKER;
     assertTestnet(RPC, [poker]);
-    if (poker === VAULT || poker === USER) throw new Error("the poker must be unrelated to the vault and the user");
+    // The keeper the user named on chain, not this script's copy of the policy.
+    const onChain = (await view(VAULT, "get_policy", { user: USER })) as { keeper?: string } | null;
+    const role = pokerRole(poker, { keeper: onChain?.keeper ?? POLICY.keeper });
+    if (role !== null) throw new Error(`the poker must have no role: ${role}`);
     if (!existsSync(join(CREDS, `${poker}.json`))) throw new Error(`no key for ${poker}`);
     const account = new Account(poker, provider, credentialsKey(poker));
     const start = performance.now();
