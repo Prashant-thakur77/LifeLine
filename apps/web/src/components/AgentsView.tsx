@@ -130,40 +130,47 @@ function Runner({ tool }: { tool: McpTool }) {
   };
   // Only a link back to this site is made clickable.
   const review = answer && !answer.isError ? /"reviewUrl": "(https:\/\/lifeline\.prashantthakur\.dev(\/[^"\\]*))"/.exec(answer.text)?.[2] : undefined;
+  // Required fields first and full width; the optional ones two to a row, so the form stays short.
+  const fields = Object.entries(tool.inputSchema.properties)
+    .map(([key, prop]) => ({ key, prop, required: tool.inputSchema.required?.includes(key) ?? false }))
+    .sort((a, b) => Number(b.required) - Number(a.required));
   return (
-    <>
-      <form onSubmit={run} className="flex flex-col gap-4 rounded-xl border-2 border-ink bg-card p-5 lg:col-span-4">
+    <div className="flex min-w-0 flex-col gap-5 lg:col-span-9">
+      <form onSubmit={run} className="rounded-xl border-2 border-ink bg-card p-5 sm:p-6">
         <h3 className="text-[18px] font-bold">{tool.title}</h3>
-        <p className="text-[14px] leading-relaxed text-body">{tool.description}</p>
-        {Object.entries(tool.inputSchema.properties).map(([key, prop]) => {
-          const id = `mcp-${key}`;
-          const required = tool.inputSchema.required?.includes(key) ?? false;
-          const set = (value: string) => setTyped((t) => ({ ...t, [key]: value }));
-          return (
-            <Field key={key} htmlFor={id} label={`${key}${required ? "" : " (optional)"}`} hint={prop.description}>
-              {prop.enum ? (
-                <select id={id} className={inputClass} value={typed[key] ?? ""} required={required} onChange={(e) => set(e.target.value)}>
-                  <option value="">Choose</option>
-                  {prop.enum.map((o) => (
-                    <option key={o}>{o}</option>
-                  ))}
-                </select>
-              ) : (
-                <input id={id} className={cx(inputClass, "num")} value={typed[key] ?? ""} required={required} spellCheck={false} autoCapitalize="none" inputMode={prop.type === "string" ? "text" : "decimal"} onChange={(e) => set(e.target.value)} />
-              )}
-            </Field>
-          );
-        })}
-        <Button type="submit" variant="primary" size="lg" busy={busy}>
+        <p className="mt-2 max-w-[68ch] text-[14px] leading-relaxed text-body">{tool.description}</p>
+        <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+          {fields.map(({ key, prop, required }) => {
+            const id = `mcp-${key}`;
+            const set = (value: string) => setTyped((t) => ({ ...t, [key]: value }));
+            return (
+              <div key={key} className={cx("min-w-0", required && "sm:col-span-2")}>
+                <Field htmlFor={id} label={`${key}${required ? "" : " (optional)"}`} hint={prop.description}>
+                  {prop.enum ? (
+                    <select id={id} className={inputClass} value={typed[key] ?? ""} required={required} onChange={(e) => set(e.target.value)}>
+                      <option value="">Choose</option>
+                      {prop.enum.map((o) => (
+                        <option key={o}>{o}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id={id} className={cx(inputClass, "num")} value={typed[key] ?? ""} required={required} spellCheck={false} autoCapitalize="none" inputMode={prop.type === "string" ? "text" : "decimal"} onChange={(e) => set(e.target.value)} />
+                  )}
+                </Field>
+              </div>
+            );
+          })}
+        </div>
+        <Button type="submit" variant="primary" size="lg" busy={busy} className="mt-6 w-full sm:w-auto">
           Run {tool.name}
         </Button>
       </form>
-      <div className="min-w-0 lg:col-span-5">
+      <div className="min-w-0">
         <pre
           aria-live="polite"
           tabIndex={0}
           aria-label="The tool's answer"
-          className={cx("max-h-[560px] min-h-60 overflow-auto whitespace-pre-wrap break-words rounded-xl border-2 border-ink p-5 font-mono text-[12.5px] leading-relaxed", answer?.isError ? "bg-[#ffe1e4] text-ink" : "bg-ink text-paper")}
+          className={cx("max-h-[560px] min-h-36 overflow-auto whitespace-pre-wrap break-words rounded-xl border-2 border-ink p-5 font-mono text-[12.5px] leading-relaxed", answer?.isError ? "bg-[#ffe1e4] text-ink" : "bg-ink text-paper")}
         >
           {answer ? answer.text : "The answer comes back here, as the agent sees it."}
         </pre>
@@ -173,6 +180,6 @@ function Runner({ tool }: { tool: McpTool }) {
           </ButtonLink>
         ) : null}
       </div>
-    </>
+    </div>
   );
 }
