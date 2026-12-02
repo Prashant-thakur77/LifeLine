@@ -1,0 +1,10 @@
+# Cloudflare Workers static assets read this file (it is copied to out/ by next build).
+# Pages are HTML that changes with every deploy: browsers and caches must check for a new
+# copy each time, so a deploy shows at once on the plain URL.
+/*
+  Cache-Control: no-cache
+
+# Next's build files are named by their content, so they can be kept for a year.
+/_next/static/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
